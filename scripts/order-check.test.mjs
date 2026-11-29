@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { checkOrder, lintIlang } from "./order-check.mjs";
 
 const ILANG_OK = `::ILANG::v5.0::TASK
@@ -50,6 +52,9 @@ commit, then write up the result.
 
 const noLint = { lint: () => [] };
 const check = (text) => checkOrder(text, noLint);
+const CLI = fileURLToPath(new URL("./order-check.mjs", import.meta.url));
+const fiveFiles = (prefix) => ["a", "b", "c", "d", "e"].map((f) => `${prefix}${f}`).join("\n");
+const runCli = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
 
 test("ilang v5 order passes, including the official --strict validator", () => {
   const r = checkOrder(ILANG_OK);
@@ -196,4 +201,37 @@ test("legacy quoted mentions are not steps", () => {
 test("legacy 'then' in the Report section is not a step", () => {
   const r = check(LEGACY_OK.replace("commit, then write up the result.", "then commit, then write it up."));
   assert.deepEqual(r.stats.steps, []);
+});
+
+test("ilang maxFiles option overrides the file limit", () => {
+  const text = ILANG_OK.replace("  - src/a.mjs", fiveFiles("  - "));
+  const r = checkOrder(text, { ...noLint, maxFiles: 5 });
+  assert.equal(r.ok, true);
+  assert.equal(r.stats.files, 5);
+  assert.deepEqual(r.problems, []);
+});
+
+test("legacy maxFiles option overrides the file limit", () => {
+  const text = LEGACY_OK.replace("- src/a.mjs", fiveFiles("- "));
+  const r = checkOrder(text, { ...noLint, maxFiles: 5 });
+  assert.equal(r.ok, true);
+  assert.equal(r.stats.files, 5);
+  assert.deepEqual(r.problems, []);
+});
+
+test("CLI --max-files raises the file limit and rejects invalid values", () => {
+  const dir = mkdtempSync(join(tmpdir(), "order-check-cli-"));
+  try {
+    const file = join(dir, "order.md");
+    writeFileSync(file, LEGACY_OK.replace("- src/a.mjs", fiveFiles("- ")));
+    assert.equal(runCli([file, "--max-files", "5"]).status, 0);
+    assert.equal(runCli([file]).status, 1);
+    const zero = runCli([file, "--max-files", "0"]);
+    assert.equal(zero.status, 1);
+    assert.match(zero.stderr, /positive int/);
+    assert.equal(runCli([file, "--max-files", "abc"]).status, 1);
+    assert.equal(runCli([file, "--max-files"]).status, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

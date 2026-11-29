@@ -91,7 +91,7 @@ function splitIlangBlocks(text) {
 
 const countItems = (lines) => lines.filter((l) => /^(?:\s*- |\s*\d+\.\s)/.test(l)).length;
 
-function checkIlangOrder(text, lint) {
+function checkIlangOrder(text, lint, maxFiles = MAX_FILES) {
   const blocks = splitIlangBlocks(text);
   const of = (marker) => blocks.filter((b) => b.head.startsWith(marker));
   const body = (marker) => of(marker).flatMap((b) => b.body);
@@ -111,7 +111,7 @@ function checkIlangOrder(text, lint) {
   if (objective && !/^\s*DONE_WHEN:/m.test(objective.body.join("\n"))) problems.push("::OBJECTIVE is missing a DONE_WHEN: line");
   if (requirements > MAX_REQUIREMENTS)
     problems.push(`Requirements has ${requirements} items, over the limit of ${MAX_REQUIREMENTS} — split the order`);
-  if (files > MAX_FILES) problems.push(`Files has ${files} entries, over the limit of ${MAX_FILES} — split the order`);
+  if (files > maxFiles) problems.push(`Files has ${files} entries, over the limit of ${maxFiles} — split the order`);
   if (checks < MIN_CHECKS) problems.push(`Acceptance has no ::RUBRIC with check:cmd|run:"…"`);
   if (steps.length) problems.push(`Goal/Requirements contain sequential-step words: ${steps.join(", ")} — split the order`);
   for (const l of lint(text)) problems.push(`iLang check: ${l}`);
@@ -138,7 +138,7 @@ function splitLegacySections(text) {
   return sections;
 }
 
-function checkLegacyOrder(text) {
+function checkLegacyOrder(text, maxFiles = MAX_FILES) {
   const sections = splitLegacySections(text);
   const lines = (name) => sections.get(name)?.lines ?? [];
 
@@ -151,25 +151,28 @@ function checkLegacyOrder(text) {
   for (const name of LEGACY_SECTIONS) if (!sections.has(name)) problems.push(`missing section "${name}"`);
   if (requirements > MAX_REQUIREMENTS)
     problems.push(`Requirements has ${requirements} items, over the limit of ${MAX_REQUIREMENTS} — split the order`);
-  if (files > MAX_FILES) problems.push(`Files has ${files} entries, over the limit of ${MAX_FILES} — split the order`);
+  if (files > maxFiles) problems.push(`Files has ${files} entries, over the limit of ${maxFiles} — split the order`);
   if (checks < MIN_CHECKS) problems.push(`Acceptance has no check:"…" item`);
   if (steps.length) problems.push(`Goal/Requirements contain sequential-step words: ${steps.join(", ")} — split the order`);
 
   return { ok: problems.length === 0, problems, stats: { requirements, files, checks, steps } };
 }
 
-export function checkOrder(text, { lint = lintIlang } = {}) {
-  return isIlangOrder(text) ? checkIlangOrder(text, lint) : checkLegacyOrder(text);
+export function checkOrder(text, { lint = lintIlang, maxFiles = MAX_FILES } = {}) {
+  return isIlangOrder(text) ? checkIlangOrder(text, lint, maxFiles) : checkLegacyOrder(text, maxFiles);
 }
 
 try {
   if (import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? "")).href) {
-    const file = process.argv[2];
-    if (!file) {
-      process.stderr.write("usage: node order-check.mjs <order-file>\n");
+    const argv = process.argv.slice(2);
+    const flagAt = argv.indexOf("--max-files");
+    const file = argv.find((arg, index) => !arg.startsWith("--") && (flagAt === -1 || index !== flagAt + 1));
+    const maxFiles = flagAt === -1 ? MAX_FILES : Number(argv[flagAt + 1]);
+    if (!file || !Number.isInteger(maxFiles) || maxFiles < 1) {
+      process.stderr.write("usage: node order-check.mjs <order-file> [--max-files <positive int>]\n");
       process.exitCode = 1;
     } else {
-      const result = checkOrder(readFileSync(file, "utf8"));
+      const result = checkOrder(readFileSync(file, "utf8"), { maxFiles });
       process.stdout.write(JSON.stringify(result, null, 2) + "\n");
       process.exitCode = result.ok ? 0 : 1;
     }

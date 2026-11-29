@@ -283,6 +283,26 @@ test("parseVerdict parses standalone verdict lines and numbered fix items", () =
   assert.equal(inlineOnly.verdict, "invalid");
 });
 
+test("parseVerdict accepts prefixed verdict labels without accepting inline mentions", () => {
+  const cases = [
+    ["Verdict: [accepted]", "accepted"],
+    ["Conclusion: `[rejected]`", "rejected"],
+    ["Result: **[accepted]**", "accepted"],
+    ["**Verdict:** `[rejected]`", "rejected"],
+    ["结论：[accepted]", "accepted"],
+    ["裁决： `[rejected]`", "rejected"],
+    ["结果: [accepted]", "accepted"],
+  ];
+  for (const [text, expected] of cases) assert.equal(parseVerdict(text).verdict, expected, text);
+
+  const conflict = parseVerdict("Verdict: [accepted]\nResult: [rejected]");
+  assert.equal(conflict.verdict, "invalid");
+  assert.match(conflict.reason, /both/);
+
+  const inline = parseVerdict("The verdict: [accepted] looks right\nResult: [rejected] pending");
+  assert.equal(inline.verdict, "invalid");
+});
+
 test("parseVerdict strips Markdown-wrapped unit tags and resolveReworkTargets routes precisely", () => {
   const verdict = parseVerdict(
     [

@@ -296,7 +296,9 @@ export function parseVerdict(text) {
 
   for (const line of lines) {
     const trimmed = line.trim();
-    const mark = trimmed.match(/^[*_`]*\[(accepted|rejected)\][*_`]*$/i);
+    const mark = trimmed.match(
+      /^[*_`\s]*(?:(?:verdict|conclusion|result|裁决|结论|结果)\s*[:：]\s*)?[*_`\s]*\[(accepted|rejected)\][*_`\s]*$/iu,
+    );
     if (mark) {
       if (mark[1].toLowerCase() === "accepted") acceptedMarks++;
       else rejectedMarks++;
