@@ -15,7 +15,7 @@ For multi-unit work, a single **wave plan** runs up to five units in parallel fr
 | File | What it does |
 |---|---|
 | `scripts/taskhand.mjs` | Single-order runner: `dispatch`, `note`, `log` |
-| `scripts/taskhand-wave.mjs` | Wave lifecycle: `check`, `dispatch`, `verify`, `rework`, `integrate`, `status` |
+| `scripts/taskhand-wave.mjs` | Wave lifecycle: `check`, `record`, `dispatch`, `verify`, `rework`, `integrate`, `status` |
 | `scripts/taskhand-roles.mjs` | Role cards, aliases, and model resolution |
 | `scripts/taskhand-verify.mjs` | Verifier-order compiler, verdict parser, rework planner, diff digest |
 | `scripts/order-check.mjs` | Work-order sanity check: iLang v5.0 and legacy Markdown |
@@ -154,6 +154,7 @@ Unit fields:
 | `requirements` | At most 3 concrete changes. |
 | `rubrics` | Acceptance checks: `{ label, run, expect }`, or `{ label, check: "human" }`. `expect` defaults to 0. |
 | `allowEmptyDiff` | Read-only investigation unit. Requires `inspectFiles`; forbids `writeFiles`. |
+| `extraFilesReason` | Raises the compiled order's file limit from 4 to 6. Any unit with a reason of at least 6 characters gets the extended limit, as does every rework order. |
 | `hard` | Route this unit to the hard-order model. |
 | `dimensions` | For read-only roles, three or more dimensions must be sharded into separate units. |
 | `syncArtifacts` | Ignored files to copy from the unit worktree into the repository on integration. |
@@ -162,6 +163,7 @@ Unit fields:
 
 ```bash
 node scripts/taskhand-wave.mjs check     --plan wave-plan.json --out-dir ~/.taskhand/waves/checkout-revamp
+node scripts/taskhand-wave.mjs record    --plan wave-plan.json --wave wave1 --units api=<sha> --task-ids api=<taskId>
 node scripts/taskhand-wave.mjs dispatch  --plan wave-plan.json --wave wave1
 node scripts/taskhand-wave.mjs verify    --plan wave-plan.json --wave wave1
 node scripts/taskhand-wave.mjs rework    --plan wave-plan.json --wave wave1
@@ -171,9 +173,10 @@ node scripts/taskhand-wave.mjs status    --plan wave-plan.json
 
 | Subcommand | What it does |
 |---|---|
-| `check` | Validates the plan, compiles one iLang order per unit, lints each order, and writes task files to `--out-dir`. Exits 2 with a problem list on failure. |
+| `check` | Validates the plan, compiles one iLang order per unit, lints each order, and writes task files to `--out-dir`. Exits 2 with a problem list on failure. With `--wave <id>`, history waves already recorded as `integrated` are skipped, so a later wave of a partially integrated plan still checks. |
+| `record` | Registers a wave dispatched outside the runner. `--units unit=sha,…` records externally located unit heads, `--task-ids unit=id,…` records their external task ids, and `--base <sha>` sets the wave base. `--backend` names the recorded backend and defaults to `external`. `--rework` marks a rework dispatch: it requires a rejected verdict, bumps the rework round, and records the rejected heads as superseded. A wave already integrated cannot be recorded. |
 | `dispatch` | Requires upstream waves to be integrated unless `--force` or `--dry-run`. Creates one worktree and branch per unit under `$TASKHAND_HOME/wt` and `taskhand/<planId>-<unitId>`, then runs the units in parallel. `--timeout-min` defaults to 30. |
-| `verify` | Preflights every unit (locate the commit, reject dirty worktrees, reject out-of-scope writes, re-run rubrics), compiles a read-only verifier order with a bounded diff digest, and dispatches it to the verifier model. Records the verdict. Use `--verdict "<text>"` or `--verdict-file <path>` to record a verdict produced elsewhere. |
+| `verify` | Preflights every unit (locate the commit, reject dirty worktrees, reject out-of-scope writes, re-run rubrics), compiles a read-only verifier order with a bounded diff digest, and dispatches it to the verifier model. Records the verdict. `--prepare` stops after writing the verifier order and the pending snapshot to state and returns `manual_dispatch_required`, for dispatching the verifier yourself. `--verdict "<text>"` or `--verdict-file <path>` records a verdict produced elsewhere; add `--commits unit=sha,…` to refresh the pending per-unit heads before the verdict is applied. |
 | `rework` | Requires a rejected verdict. Turns the numbered fix items into per-unit rework orders, pins the rejected commit as the rework base, dispatches them, and marks the prior commits superseded. Automatic rework stops at 2 rounds; the next attempt returns `takeover_required`. |
 | `integrate` | Re-runs rubrics, enforces `verify_required` and `verify_stale` gates, merges each accepted unit head, runs `postCheck`, cleans up worktrees and branches, and removes task files. `--skip-verify` is the explicit escape hatch for the cross-model gate. `--commits unit=sha,…` and `--base <sha>` handle externally located heads. If cleanup cannot finish, the wave parks at `cleanup_pending` and resumes on the next run. `--no-cleanup` keeps worktrees. |
 | `status` | Prints plan progress, wave status, base and merged heads, and verification state as JSON. |
@@ -247,7 +250,7 @@ Orders are **iLang v5.0** documents. The header and footer are both `::ILANG::v5
 ::ILANG::v5.0::TASK
 ```
 
-`dispatch` bounces an order unless it has ≤ 3 requirements, ≤ 4 files, ≥ 1 machine-checkable `check:cmd|run:"…"` rubric, no missing block, and no sequential-step phrases ("first … then" / "then" / "finally" / "step N") in the objective or requirements — those are the tell that one order wants to be two.
+`dispatch` bounces an order unless it has ≤ 3 requirements, ≤ 4 files, ≥ 1 machine-checkable `check:cmd|run:"…"` rubric, no missing block, and no sequential-step phrases ("first … then" / "then" / "finally" / "step N") in the objective or requirements — those are the tell that one order wants to be two. Running `order-check.mjs <order> --max-files <n>` raises the file limit for that run; wave rework orders and units with `extraFilesReason` are compiled against a limit of 6.
 
 **Markdown orders still work.** If the document has no iLang header, `order-check.mjs` falls back to the legacy section format (`# Goal`, `# Files`, `# Requirements`, `# Off-limits`, `# Acceptance`, `# Report`). The same size and sequential-step limits apply.
 
@@ -300,11 +303,17 @@ Each spawned `claude` session gets a clean env (no inherited `ANTHROPIC_*`), an 
 | `--out-dir` | Where compiled wave task files are written. |
 | `--dry-run` | `dispatch`: show backend, models, and scopes without creating worktrees. |
 | `--force` | `dispatch`: skip the upstream-integrated check. |
-| `--base <sha>` | Base commit for verify, rework, or integrate; defaults to the recorded wave base or `HEAD`. |
-| `--commits unit=sha,…` | Integrate externally located unit heads. |
+| `--base <sha>` | Base commit for record, verify, rework, or integrate; defaults to the recorded wave base or `HEAD`. |
+| `--units unit=sha,…` | `record`: externally located unit heads to register. |
+| `--task-ids unit=id,…` | `record`: external task ids to register per unit. |
+| `--backend <name>` | `record`: backend recorded for the wave. Defaults to `external`. |
+| `--rework` | `record`: mark a rework dispatch. Requires a rejected verdict, bumps the round, and supersedes the rejected heads. |
+| `--commits unit=sha,…` | `verify`: refresh the pending per-unit heads before applying a verdict. `integrate`: merge externally located unit heads. |
+| `--prepare` | `verify`: write the verifier order and pending snapshot to state, then return `manual_dispatch_required` without dispatching. |
 | `--skip-verify` | Integrate without the cross-model verifier gate. |
 | `--no-cleanup` | Integrate without removing worktrees and branches. |
 | `--verdict` / `--verdict-file` | Record a verifier verdict produced outside the CLI. |
+| `--max-files <n>` | `order-check.mjs`: override the default 4-file limit; a non-positive or non-integer value exits non-zero. |
 | `TASKHAND_API_KEY` | Primary API key (Anthropic-compatible). |
 | `TASKHAND_BASE_URL` | Primary endpoint. |
 | `TASKHAND_ALT_KEYCHAIN_SERVICE` | macOS keychain service for the alt key. |
