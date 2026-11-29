@@ -1,28 +1,125 @@
 #!/usr/bin/env node
-// Work-order health check: counts the fixed sections, bounces missing or oversized
-// orders (dispatch runs it before sending; format documented in README).
-//
-//   node order-check.mjs <order-file>
 
-import { readFileSync, realpathSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { readFileSync, realpathSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const SECTIONS = ["Goal", "Files", "Requirements", "Off-limits", "Acceptance", "Report"];
-// Calibrated by feel on day one; recalibrate against rework data once it accumulates
 export const MAX_REQUIREMENTS = 3;
 export const MAX_FILES = 4;
 export const MIN_CHECKS = 1;
 
-// Sequential-step phrases: any of these in Goal/Requirements means the order really wants to be two
+export const VALIDATOR = fileURLToPath(new URL("../vendor/ilang/ilang_grammar_validator.py", import.meta.url));
+
+const ILANG_HEADER = "::ILANG::v5.0::TASK";
+
+const ILANG_BLOCKS = {
+  objective: "::OBJECTIVE{",
+  files: "::MODULE{FILES|",
+  requirements: "::MODULE{REQUIRE|",
+  boundary: "::BOUNDARY{",
+  acceptance: "::RUBRIC{",
+  report: "::MODULE{REPORT|",
+};
+
+const LEGACY_SECTIONS = ["Goal", "Files", "Requirements", "Off-limits", "Acceptance", "Report"];
+
 const STEP_PATTERNS = [
-  [/\bfirst\b[^.;\n]*\bthen\b/i, "first…then"],
+  [/\bfirst\b[^.;\n]*\bthen\b/gi, "first…then"],
   [/\bthen\b/i, "then"],
   [/\bfinally\b/i, "finally"],
   [/\bstep\s*\d+/i, "step N"],
 ];
 
-// Only top-level headings count; `#` lines inside code fences don't (Report examples often have them)
-function splitSections(text) {
+export function lintIlang(text) {
+  mkdirSync(tmpdir(), { recursive: true });
+  const dir = mkdtempSync(join(tmpdir(), "ilang-order-"));
+  const file = join(dir, "order.md");
+  try {
+    writeFileSync(file, text);
+    execFileSync("python3", ["-I", VALIDATOR, "--lint", file, "--strict"], { stdio: "pipe" });
+    return [];
+  } catch (e) {
+    if (e.code === "ENOENT") throw new Error("order check needs python3 to run the iLang validator, and python3 was not found");
+    const out = String(e.stdout ?? "");
+    const lines = out.split("\n").filter((l) => /\[(ERROR|WARN)/.test(l)).map((l) => l.replace(`${file}:`, "line "));
+    return lines.length ? lines : [out.trim() || String(e.message)];
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const stripMentions = (text) =>
+  text
+    .replace(/`[^`]*`/g, "")
+    .replace(/"[^"]*"/g, "")
+    .replace(/\([^)]*\)/g, "");
+
+function findSteps(text) {
+  const spans = [...text.matchAll(STEP_PATTERNS[0][0])];
+  const residual = spans.length ? text.replace(STEP_PATTERNS[0][0], " ") : text;
+  const steps = spans.map(() => STEP_PATTERNS[0][1]);
+  for (const [re, word] of STEP_PATTERNS.slice(1)) if (re.test(residual)) steps.push(word);
+  return steps;
+}
+
+const isIlangOrder = (text) => /^::ILANG::v\d+\.\d+::TASK\s*$/m.test(text) || /^::OBJECTIVE\{/m.test(text);
+
+function splitIlangBlocks(text) {
+  const blocks = [];
+  let cur = null;
+  let untrustedEnd = null;
+  for (const line of text.split("\n")) {
+    if (untrustedEnd) {
+      if (line.trim() === untrustedEnd) untrustedEnd = null;
+      continue;
+    }
+    const open = line.match(/^<<<(\S+)\s*$/);
+    if (open) {
+      untrustedEnd = open[1];
+      cur = null;
+      continue;
+    }
+    if (line.startsWith("::")) {
+      cur = { head: line, body: [] };
+      blocks.push(cur);
+    } else if (cur && /^\s/.test(line)) cur.body.push(line);
+  }
+  return blocks;
+}
+
+const countItems = (lines) => lines.filter((l) => /^(?:\s*- |\s*\d+\.\s)/.test(l)).length;
+
+function checkIlangOrder(text, lint) {
+  const blocks = splitIlangBlocks(text);
+  const of = (marker) => blocks.filter((b) => b.head.startsWith(marker));
+  const body = (marker) => of(marker).flatMap((b) => b.body);
+
+  const requirements = countItems(body(ILANG_BLOCKS.requirements));
+  const files = countItems(body(ILANG_BLOCKS.files));
+  const checks = of(ILANG_BLOCKS.acceptance).filter((b) => /\|check:cmd\|/.test(b.head) && /\|run:"[^"]+"/.test(b.head)).length;
+  const objective = of(ILANG_BLOCKS.objective)[0];
+  const steps = findSteps(stripMentions([...(objective?.body ?? []), ...body(ILANG_BLOCKS.requirements)].join("\n")));
+
+  const problems = [];
+  const nonBlank = text.split("\n").filter((l) => l.trim());
+  if (nonBlank[0]?.trim() !== ILANG_HEADER || nonBlank.at(-1)?.trim() !== ILANG_HEADER)
+    problems.push(`first and last lines must both be ${ILANG_HEADER}`);
+  for (const [name, marker] of Object.entries(ILANG_BLOCKS))
+    if (!of(marker).length) problems.push(`missing "${name}" block (${marker}…)`);
+  if (objective && !/^\s*DONE_WHEN:/m.test(objective.body.join("\n"))) problems.push("::OBJECTIVE is missing a DONE_WHEN: line");
+  if (requirements > MAX_REQUIREMENTS)
+    problems.push(`Requirements has ${requirements} items, over the limit of ${MAX_REQUIREMENTS} — split the order`);
+  if (files > MAX_FILES) problems.push(`Files has ${files} entries, over the limit of ${MAX_FILES} — split the order`);
+  if (checks < MIN_CHECKS) problems.push(`Acceptance has no ::RUBRIC with check:cmd|run:"…"`);
+  if (steps.length) problems.push(`Goal/Requirements contain sequential-step words: ${steps.join(", ")} — split the order`);
+  for (const l of lint(text)) problems.push(`iLang check: ${l}`);
+
+  return { ok: problems.length === 0, problems, stats: { requirements, files, checks, steps } };
+}
+
+function splitLegacySections(text) {
   const sections = new Map();
   let cur = null;
   let inFence = false;
@@ -41,35 +138,17 @@ function splitSections(text) {
   return sections;
 }
 
-const countItems = (lines) => lines.filter((l) => /^(?:- |\d+\.\s)/.test(l)).length;
-
-export function checkOrder(text) {
-  const sections = splitSections(text);
+function checkLegacyOrder(text) {
+  const sections = splitLegacySections(text);
   const lines = (name) => sections.get(name)?.lines ?? [];
 
   const requirements = countItems(lines("Requirements"));
   const files = countItems(lines("Files"));
   const checks = (lines("Acceptance").join("\n").match(/check:"[^"]*"/g) ?? []).length;
-  // Text inside code spans, parentheses, or double quotes merely *mentions* these words
-  // (this module's own orders do) — not real steps
-  const stepText = [...lines("Goal"), ...lines("Requirements")]
-    .join("\n")
-    .replace(/`[^`]*`/g, "")
-    .replace(/\([^)]*\)/g, "")
-    .replace(/"[^"]*"/g, "");
-  // "first…then" spans swallow their "then" — blank them first so the standalone rule doesn't double-count
-  const firstThen = /\bfirst\b[^.;\n]*\bthen\b/gi;
-  const spans = [...stepText.matchAll(firstThen)];
-  const residual = spans.length ? stepText.replace(firstThen, " ") : stepText;
-  const steps = [...spans.map(() => "first…then")];
-  for (const [re, word] of STEP_PATTERNS.slice(1)) {
-    if (new RegExp(re.source, re.flags).test(residual)) steps.push(word);
-  }
+  const steps = findSteps(stripMentions([...lines("Goal"), ...lines("Requirements")].join("\n")));
 
   const problems = [];
-  for (const name of SECTIONS) {
-    if (!sections.has(name)) problems.push(`missing section "${name}"`);
-  }
+  for (const name of LEGACY_SECTIONS) if (!sections.has(name)) problems.push(`missing section "${name}"`);
   if (requirements > MAX_REQUIREMENTS)
     problems.push(`Requirements has ${requirements} items, over the limit of ${MAX_REQUIREMENTS} — split the order`);
   if (files > MAX_FILES) problems.push(`Files has ${files} entries, over the limit of ${MAX_FILES} — split the order`);
@@ -79,7 +158,10 @@ export function checkOrder(text) {
   return { ok: problems.length === 0, problems, stats: { requirements, files, checks, steps } };
 }
 
-// CLI entry only runs when executed directly: argv[1] may be a symlink, compare after realpath (same as taskhand.mjs).
+export function checkOrder(text, { lint = lintIlang } = {}) {
+  return isIlangOrder(text) ? checkIlangOrder(text, lint) : checkLegacyOrder(text);
+}
+
 try {
   if (import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? "")).href) {
     const file = process.argv[2];
@@ -92,4 +174,4 @@ try {
       process.exitCode = result.ok ? 0 : 1;
     }
   }
-} catch { /* argv[1] missing etc.: don't run the CLI */ }
+} catch {}
