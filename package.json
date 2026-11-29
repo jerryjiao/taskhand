@@ -1,7 +1,7 @@
 {
   "name": "taskhand",
-  "version": "0.1.0",
-  "description": "Dispatch coding work orders to headless Claude Code agents in isolated git worktrees, with a bash guard hook and evidence-based acceptance.",
+  "version": "0.2.0",
+  "description": "Dispatch coding work orders to headless Claude Code agents in isolated git worktrees, with role cards, declarative wave orchestration, cross-model verification, a bash guard hook, and evidence-based acceptance.",
   "type": "module",
   "scripts": {
     "test": "node --test scripts/*.test.mjs"
