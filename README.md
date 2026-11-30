@@ -236,7 +236,7 @@ Orders are **iLang v5.0** documents. The header and footer are both `::ILANG::v5
 ::MODULE{REQUIRE|title:Requirements}
   1. <concrete change, constraint, or project rule>
 
-::BOUNDARY{never:reedispatch, call a dispatcher, or start subagents (do the work yourself)|scope:task}
+::BOUNDARY{never:redispatch, call a dispatcher, or start subagents (do the work yourself)|scope:task}
 ::BOUNDARY{never:touch credentials (keys, passwords, .env, keychain)|scope:task}
 
 ::RUBRIC{T1: tests pass|check:cmd|run:"npm test"|expect:0}
