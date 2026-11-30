@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `taskhand-wave record`: registers a wave dispatched outside the runner, with `--base`, `--backend` (default `external`), `--units unit=sha,…`, `--task-ids unit=id,…`, and `--rework`.
+- `taskhand-wave verify --prepare`: writes the verifier order and pending snapshot to state and returns `manual_dispatch_required` for dispatching the verifier yourself.
+- `extraFilesReason`: raises a unit's compiled order limit from 4 files to 6; rework orders get the same extended limit.
+- `order-check.mjs --max-files <n>`: overrides the default 4-file limit for both iLang and legacy Markdown orders.
+
+### Changed
+
+- `check --wave <id>` skips history waves already recorded as `integrated`, so a later wave of a partially integrated plan still checks.
+- `verify --verdict` / `--verdict-file` accepts `--commits unit=sha,…` to refresh the pending per-unit heads before a verdict produced elsewhere is applied.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

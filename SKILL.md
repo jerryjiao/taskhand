@@ -75,7 +75,7 @@ EOF_u1
 ::END_UNTRUSTED{id:u1}
 ```
 
-`dispatch` health-checks every new order automatically (≤ 3 requirements, ≤ 4 files, ≥ 1 `check:cmd|run:"…"` rubric, no sequential-step phrases in the objective/requirements). It exits 2 with a problem list — split the order, or `--skip-check` when it genuinely must go whole. Manual: `node scripts/order-check.mjs <order.md>`.
+`dispatch` health-checks every new order automatically (≤ 3 requirements, ≤ 4 files, ≥ 1 `check:cmd|run:"…"` rubric, no sequential-step phrases in the objective/requirements). It exits 2 with a problem list — split the order, or `--skip-check` when it genuinely must go whole. Manual: `node scripts/order-check.mjs <order.md>`; add `--max-files <n>` to raise the file limit for that run. Wave rework orders and units with `extraFilesReason` are compiled against a limit of 6.
 
 ## 3. Write a wave plan
 
@@ -115,6 +115,7 @@ Rules `check` enforces:
 - Each wave has 1–5 units. More than five must be a separate wave.
 - `writeFiles` of units in the same wave must not overlap (a path contains another or the paths are equal). `writeFiles` is required unless `allowEmptyDiff` is true.
 - `allowEmptyDiff` units are read-only investigations and must declare `inspectFiles`.
+- `extraFilesReason` (at least 6 characters) raises a unit's compiled order limit from 4 files to 6; every rework order gets the same extended limit.
 - A one-unit wave needs `singleUnitReason` (`wave0-contract`, `release-merge`, `micro-fix`, `serial-dep`) and `singleUnitNote` of at least 6 characters. `micro-fix` allows at most two write paths.
 - Read-only roles (`scout`, `verifier`) with three or more `dimensions` must be sharded into separate units.
 - `dependsOn` defaults to the previous wave. Cycles and unknown wave ids are rejected.
@@ -125,7 +126,8 @@ Unit model routing: `hard: true` uses `TASKHAND_HARD_MODEL`; the verifier role u
 ## 4. Run the wave
 
 ```bash
-node <taskhand>/scripts/taskhand-wave.mjs check     --plan wave-plan.json --out-dir ~/.taskhand/waves/<planId>
+node <taskhand>/scripts/taskhand-wave.mjs check     --plan wave-plan.json [--wave wave1] --out-dir ~/.taskhand/waves/<planId>
+node <taskhand>/scripts/taskhand-wave.mjs record    --plan wave-plan.json --wave wave1 [--base <sha>] [--units unit=sha,…] [--task-ids unit=id,…] [--backend external] [--rework]
 node <taskhand>/scripts/taskhand-wave.mjs dispatch  --plan wave-plan.json --wave wave1 [--dry-run] [--force] [--timeout-min 30]
 node <taskhand>/scripts/taskhand-wave.mjs verify    --plan wave-plan.json --wave wave1
 node <taskhand>/scripts/taskhand-wave.mjs rework    --plan wave-plan.json --wave wave1
@@ -133,9 +135,10 @@ node <taskhand>/scripts/taskhand-wave.mjs integrate --plan wave-plan.json --wave
 node <taskhand>/scripts/taskhand-wave.mjs status    --plan wave-plan.json
 ```
 
-- `check` exits 2 with the problem list. Nothing is dispatched.
+- `check` exits 2 with the problem list. Nothing is dispatched. With `--wave <id>`, history waves already recorded as `integrated` are skipped, so a later wave of a partially integrated plan still checks.
+- `record` registers a wave dispatched outside the runner: `--units unit=sha,…` records externally located unit heads, `--task-ids unit=id,…` their external task ids, and `--base <sha>` the wave base. `--backend` defaults to `external`. `--rework` requires a rejected verdict, bumps the rework round, and records the rejected heads as superseded. An integrated wave cannot be recorded.
 - `dispatch` refuses when an upstream wave is not integrated; `--force` overrides. `--dry-run` shows backend, models, and scopes without creating worktrees. Units run in parallel, each in its own worktree.
-- `verify` preflights each unit (commit located, worktree clean, write scope respected, rubrics re-run), compiles a read-only verifier order with a bounded diff digest, and runs it on the verifier model. It returns `verified`, `rework_required`, `verdict_invalid`, or `verify_dispatch`. `--verdict` / `--verdict-file` records a verdict produced elsewhere.
+- `verify` preflights each unit (commit located, worktree clean, write scope respected, rubrics re-run), compiles a read-only verifier order with a bounded diff digest, and runs it on the verifier model. It returns `verified`, `rework_required`, `verdict_invalid`, or `verify_dispatch`. `--prepare` stops after writing the verifier order and pending snapshot to state and returns `manual_dispatch_required`. `--verdict` / `--verdict-file` records a verdict produced elsewhere; add `--commits unit=sha,…` to refresh the pending per-unit heads before the verdict is applied.
 - `rework` requires a rejected verdict. It builds one rework order per rejected unit, pins the rejected commit as the rework base, and redispatches. Two rounds maximum, then `takeover_required` — do it yourself.
 - `integrate` re-runs rubrics, enforces `verify_required` and `verify_stale`, merges accepted heads, runs `postCheck`, and cleans worktrees and branches. `--skip-verify` is the explicit escape hatch. `--commits unit=sha,…` and `--base <sha>` handle externally located heads. `--no-cleanup` keeps worktrees. A cleanup that cannot finish parks at `cleanup_pending` and resumes next run.
 
