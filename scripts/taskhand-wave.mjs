@@ -12,6 +12,7 @@ import { ALL_ROLES, ROLE_ALIASES, loadRoleCard, resolveUnitModel } from "./taskh
 import { collectWaveDiffDigest, compileVerifyOrder, parseVerdict, resolveReworkTargets } from "./taskhand-verify.mjs";
 
 export const MAX_WAVE_UNITS = 5;
+export const MAX_EXTENDED_FILES = 6;
 export const SINGLE_UNIT_REASONS = new Set(["wave0-contract", "release-merge", "micro-fix", "serial-dep"]);
 export const ROLES = ALL_ROLES;
 export const MULTI_DIM_SHARD_ROLES = new Set(["scout", "verifier"]);
@@ -229,8 +230,9 @@ export function compileUnitOrder(plan, wave, unit) {
   ].join("\n");
 }
 
-export function validatePlan(plan, { lint, outDir } = {}) {
+export function validatePlan(plan, { lint, outDir, skipWaveIds } = {}) {
   const problems = [];
+  const skipIds = skipWaveIds instanceof Set ? skipWaveIds : new Set(skipWaveIds ?? []);
   if (!plan || typeof plan !== "object") {
     return { ok: false, problems: ["the plan must be a JSON object"], compiled: [] };
   }
@@ -274,6 +276,7 @@ export function validatePlan(plan, { lint, outDir } = {}) {
   const compiled = [];
 
   for (const wave of normalizedWaves) {
+    if (skipIds.has(wave.id)) continue;
     const units = Array.isArray(wave.units) ? wave.units : [];
     if (units.length === 0) {
       problems.push(`wave ${wave.id} must have at least one unit`);
@@ -356,7 +359,11 @@ export function validatePlan(plan, { lint, outDir } = {}) {
       waveWriteSets.push({ unitId: uid, writeFiles: normWrite });
 
       const text = compileUnitOrder(plan, wave, { ...unit, id: uid, role, writeFiles: normWrite });
-      const checkRes = checkOrder(text, lint ? { lint } : undefined);
+      const extendedFiles = Boolean(unit.reworkRound) || cleanSingleLine(unit.extraFilesReason ?? "").length >= 6;
+      const checkRes = checkOrder(text, {
+        ...(lint ? { lint } : {}),
+        ...(extendedFiles ? { maxFiles: MAX_EXTENDED_FILES } : {}),
+      });
       if (!checkRes.ok) {
         for (const p of checkRes.problems) problems.push(`unit ${wave.id}/${uid} failed the order check: ${p}`);
       }
@@ -413,6 +420,17 @@ function loadState(planId, stateDir) {
 function saveState(planId, state, stateDir) {
   state.updatedAt = new Date().toISOString();
   writeAtomic(stateFilePath(planId, stateDir), JSON.stringify(state, null, 2) + "\n");
+}
+
+function integratedHistoryWaveIds(plan, opts, stateDir = defaultWavesHome()) {
+  if (!plan || !PLAN_ID_RE.test(String(plan.planId ?? ""))) return new Set();
+  const state = loadState(plan.planId, stateDir);
+  const target = String(opts.wave ?? plan.waves?.[0]?.id ?? "");
+  const skip = new Set();
+  for (const [id, waveState] of Object.entries(state.waves ?? {})) {
+    if (id !== target && waveState?.status === "integrated") skip.add(id);
+  }
+  return skip;
 }
 
 function ensureCliWorktree(repo, branchName, wtPath, baseHead) {
@@ -476,7 +494,7 @@ export async function dispatchWave(opts, deps = {}) {
   const { plan, planFile, stateDir, outDir } = loadWavePlan(opts, deps);
   const wtRoot = deps.wtRoot ?? defaultWtHome();
 
-  const validation = validatePlan(plan, { lint: deps.lint, outDir });
+  const validation = validatePlan(plan, { lint: deps.lint, outDir, skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir) });
   if (!validation.ok) {
     return { ok: false, stage: "check", problems: validation.problems };
   }
@@ -852,7 +870,7 @@ function cleanupWorktreeTargets(repo, targets, unitReports) {
 export function integrateWave(opts, deps = {}) {
   const { plan, planFile, stateDir, outDir } = loadWavePlan(opts, deps);
 
-  const validation = validatePlan(plan, { lint: deps.lint });
+  const validation = validatePlan(plan, { lint: deps.lint, skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir) });
   if (!validation.ok) {
     return { ok: false, stage: "check", problems: validation.problems };
   }
@@ -1205,7 +1223,7 @@ function readVerdictText(opts) {
 export async function verifyWave(opts, deps = {}) {
   const { plan, planFile, stateDir, outDir } = loadWavePlan(opts, deps);
   const lint = deps.lint;
-  const validation = validatePlan(plan, { lint });
+  const validation = validatePlan(plan, { lint, skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir) });
   if (!validation.ok) {
     return { ok: false, stage: "check", problems: validation.problems };
   }
@@ -1235,8 +1253,38 @@ export async function verifyWave(opts, deps = {}) {
         ],
       };
     }
+    const overrides = parseCommitOverrides(opts.commits);
+    const units = { ...(waveState.verification.units ?? {}) };
+    for (const [unitId, rawSha] of overrides) {
+      if (!(wave.units ?? []).some((unit) => String(unit?.id) === unitId)) {
+        return {
+          ok: false,
+          stage: "check",
+          planId: plan.planId,
+          waveId,
+          problems: [`--commits references a unit missing from wave ${waveId}: ${unitId}`],
+        };
+      }
+      const rev = runGit(repo, ["rev-parse", "--verify", `${rawSha}^{commit}`]);
+      if (rev.status !== 0) {
+        return {
+          ok: false,
+          stage: "check",
+          planId: plan.planId,
+          waveId,
+          problems: [`--commits entry for ${unitId} cannot be resolved: ${rawSha}`],
+        };
+      }
+      units[unitId] = { ...(units[unitId] ?? {}), headSha: rev.stdout.trim() };
+    }
     const verdict = parseVerdict(verdictText);
-    const verification = { ...waveState.verification, status: verdict.verdict, verdict, recordedAt: new Date().toISOString() };
+    const verification = {
+      ...waveState.verification,
+      ...(overrides.size ? { units } : {}),
+      status: verdict.verdict,
+      verdict,
+      recordedAt: new Date().toISOString(),
+    };
     state.waves[waveId] = { ...waveState, verification };
     saveState(plan.planId, state, stateDir);
     return verificationOutcome(plan.planId, waveId, verification);
@@ -1289,6 +1337,24 @@ export async function verifyWave(opts, deps = {}) {
     ),
   };
 
+  if (opts.prepare) {
+    verification.backend = "external";
+    state.repo = repo;
+    state.waves[waveId] = { ...waveState, verification };
+    saveState(plan.planId, state, stateDir);
+    return {
+      ok: true,
+      stage: "manual_dispatch_required",
+      planId: plan.planId,
+      waveId,
+      backend: "external",
+      baseHead,
+      taskFile,
+      verification,
+      units: preflight.units,
+    };
+  }
+
   const res = await (deps.cliDispatchFn ?? runCliDispatch)(
     {
       cwd: codeReports.find((r) => r.worktreePath && existsSync(r.worktreePath))?.worktreePath ?? repo,
@@ -1337,7 +1403,7 @@ function compileReworkUnit(plan, wave, unit, reworkBase, outDir) {
 export async function reworkWave(opts, deps = {}) {
   const { plan, planFile, stateDir, outDir } = loadWavePlan(opts, deps);
   const lint = deps.lint;
-  const validation = validatePlan(plan, { lint });
+  const validation = validatePlan(plan, { lint, skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir) });
   if (!validation.ok) {
     return { ok: false, stage: "check", problems: validation.problems };
   }
@@ -1373,7 +1439,10 @@ export async function reworkWave(opts, deps = {}) {
   const rejectedHead = (unitId) => verification.units?.[unitId]?.headSha ?? null;
   const waveUnits = built.units.map((unit) => compileReworkUnit(plan, wave, unit, rejectedHead(unit.id), outDir));
   const orderProblems = waveUnits.flatMap((u) =>
-    checkOrder(u.text, lint ? { lint } : undefined).problems.map((p) => `rework order ${u.unitId} failed the order check: ${p}`),
+    checkOrder(u.text, {
+      ...(lint ? { lint } : {}),
+      maxFiles: MAX_EXTENDED_FILES,
+    }).problems.map((p) => `rework order ${u.unitId} failed the order check: ${p}`),
   );
   if (orderProblems.length) return { ok: false, stage: "check", planId: plan.planId, waveId, problems: orderProblems };
   for (const u of waveUnits) writeAtomic(u.taskFile, u.text);
@@ -1429,6 +1498,140 @@ export async function reworkWave(opts, deps = {}) {
   };
 }
 
+export function recordWave(opts, deps = {}) {
+  const { plan, planFile, stateDir, outDir } = loadWavePlan(opts, deps);
+  const validation = validatePlan(plan, {
+    lint: deps.lint,
+    outDir,
+    skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir),
+  });
+  if (!validation.ok) {
+    return { ok: false, stage: "check", problems: validation.problems };
+  }
+  const repo = deps.repoRoot ?? resolveRepoRoot(plan.repo, planFile);
+  const waveId = String(opts.wave ?? validation.waves[0].id);
+  const waveIndex = validation.waves.findIndex((w) => w.id === waveId);
+  if (waveIndex === -1) {
+    return { ok: false, stage: "check", problems: [`no wave ${waveId} in the plan`] };
+  }
+  const backend = String(opts.backend ?? "external");
+  if (!["external", "cli"].includes(backend)) {
+    throw new Error("--backend must be external|cli");
+  }
+  const state = loadState(plan.planId, stateDir);
+  const waveState = state.waves?.[waveId] ?? {};
+  if (waveState.status === "integrated" || waveState.status === "cleanup_pending") {
+    return { ok: false, stage: "check", planId: plan.planId, waveId, problems: [`wave ${waveId} is already merged; cannot record a dispatch`] };
+  }
+
+  const heads = parseCommitOverrides(opts.units);
+  const taskIds = parseCommitOverrides(opts["task-ids"]);
+  const waveUnits = validation.compiled.filter((c) => c.waveId === waveId);
+  const byId = new Map(waveUnits.map((u) => [u.unitId, u]));
+  for (const unitId of [...heads.keys(), ...taskIds.keys()]) {
+    if (!byId.has(unitId)) {
+      return { ok: false, stage: "check", planId: plan.planId, waveId, problems: [`wave ${waveId} has no unit ${unitId}`] };
+    }
+  }
+  const resolvedHeads = new Map();
+  for (const [unitId, rawSha] of heads) {
+    const rev = runGit(repo, ["rev-parse", "--verify", `${rawSha}^{commit}`]);
+    if (rev.status !== 0) {
+      return {
+        ok: false,
+        stage: "check",
+        planId: plan.planId,
+        waveId,
+        problems: [`--units commit for ${unitId} cannot be resolved: ${rawSha}`],
+      };
+    }
+    resolvedHeads.set(unitId, rev.stdout.trim());
+  }
+
+  const verification = waveState.verification ?? null;
+  const rework = Boolean(opts.rework);
+  if (rework && verification?.status !== "rejected") {
+    return {
+      ok: false,
+      stage: "check",
+      planId: plan.planId,
+      waveId,
+      problems: [`wave ${waveId} has no rejected review verdict (current ${verification?.status ?? "no review record"}); no rework needed`],
+    };
+  }
+  const round = rework ? (waveState.rework?.round ?? 0) + 1 : waveState.rework?.round;
+  const baseHead = String(opts.base ?? waveState.baseHead ?? runGit(repo, ["rev-parse", "HEAD"]).stdout.trim());
+
+  const results = waveUnits
+    .filter((u) => heads.has(u.unitId) || taskIds.has(u.unitId))
+    .map((u) => ({
+      unitId: u.unitId,
+      ok: true,
+      backend,
+      model: null,
+      taskId: taskIds.get(u.unitId) ?? null,
+      headSha: resolvedHeads.get(u.unitId) ?? null,
+      taskFile: u.taskFile,
+      writeFiles: u.writeFiles,
+    }));
+
+  const reworkState = { ...waveState.rework };
+  if (rework) {
+    const reworkedIds =
+      heads.size > 0
+        ? [...heads.keys()]
+        : (Array.isArray(verification.verdict?.fixes) ? verification.verdict.fixes : [])
+            .map((fix) => fix?.unitId)
+            .filter(Boolean);
+    const supersededHeads = { ...waveState.rework?.supersededHeads };
+    const superseded = { ...waveState.rework?.superseded };
+    for (const unitId of reworkedIds) {
+      const prior = verification.units?.[unitId] ?? {};
+      const headSha = prior.headSha ?? null;
+      if (!headSha) continue;
+      supersededHeads[unitId] = [...(supersededHeads[unitId] ?? []), headSha];
+      const recorded = superseded[unitId] ?? [];
+      if (!recorded.some((item) => item?.headSha === headSha)) {
+        superseded[unitId] = [
+          ...recorded,
+          { headSha, worktreePath: prior.worktreePath ?? null, branch: prior.branch ?? null },
+        ];
+      }
+    }
+    Object.assign(reworkState, { round, supersededHeads, superseded });
+  }
+
+  state.repo = repo;
+  state.waves[waveId] = {
+    ...waveState,
+    status: "dispatched",
+    backend,
+    attempts: (waveState.attempts ?? 0) + 1,
+    baseHead,
+    dispatchedAt: new Date().toISOString(),
+    units: { ...waveState.units, ...Object.fromEntries(results.map((u) => [u.unitId, u])) },
+    ...(rework
+      ? {
+          rework: reworkState,
+          lastDispatchedAt: new Date().toISOString(),
+          verification: { ...verification, status: "rework_dispatched" },
+        }
+      : {}),
+  };
+  saveState(plan.planId, state, stateDir);
+
+  return {
+    ok: true,
+    stage: "recorded",
+    planId: plan.planId,
+    waveId,
+    backend,
+    baseHead,
+    round: rework ? round : null,
+    units: results,
+  };
+}
+
 export function waveStatus(opts, deps = {}) {
   const { plan, planFile, stateDir } = loadWavePlan(opts, deps);
   const repo = deps.repoRoot ?? resolveRepoRoot(plan.repo, planFile);
@@ -1457,7 +1660,8 @@ try {
       if (!opts.plan || !existsSync(String(opts.plan))) die("--plan must point to an existing wave-plan.json");
       const plan = JSON.parse(readFileSync(String(opts.plan), "utf8"));
       const outDir = opts["out-dir"] ? resolve(String(opts["out-dir"])) : undefined;
-      const res = validatePlan(plan, { outDir });
+      const skipWaveIds = typeof opts.wave === "string" && opts.wave ? integratedHistoryWaveIds(plan, opts) : undefined;
+      const res = validatePlan(plan, { outDir, skipWaveIds });
       process.stdout.write(JSON.stringify({ ok: res.ok, problems: res.problems, unitCount: res.compiled.length }, null, 2) + "\n");
       process.exit(res.ok ? 0 : 2);
     } else if (cmd === "dispatch") {
@@ -1472,6 +1676,10 @@ try {
       const res = await reworkWave(opts);
       process.stdout.write(JSON.stringify(res, null, 2) + "\n");
       process.exit(res.ok ? 0 : res.stage === "check" ? 2 : 1);
+    } else if (cmd === "record") {
+      const res = recordWave(opts);
+      process.stdout.write(JSON.stringify(res, null, 2) + "\n");
+      process.exit(res.ok ? 0 : res.stage === "check" ? 2 : 1);
     } else if (cmd === "integrate") {
       const res = integrateWave(opts);
       process.stdout.write(JSON.stringify(res, null, 2) + "\n");
@@ -1481,7 +1689,7 @@ try {
       process.stdout.write(JSON.stringify(res, null, 2) + "\n");
       process.exit(0);
     } else {
-      die("usage: taskhand-wave.mjs check|dispatch|verify|rework|integrate|status --plan <wave-plan.json> [--wave <id>]");
+      die("usage: taskhand-wave.mjs check|dispatch|verify|rework|record|integrate|status --plan <wave-plan.json> [--wave <id>]");
     }
   }
 } catch (err) {

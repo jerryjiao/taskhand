@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  MAX_EXTENDED_FILES,
   MULTI_DIM_SHARD_ROLES,
   ROLES,
   compileUnitOrder,
@@ -15,6 +16,7 @@ import {
   isWithinWriteScope,
   listGitWorktrees,
   pathsOverlap,
+  recordWave,
   reworkWave,
   unitCommitTag,
   validatePlan,
@@ -1556,6 +1558,302 @@ test("a purely read-only wave has no verify gate: verify returns no_code_changes
     const res = integrateWave({ plan: planFile, wave: "w1" }, { repoRoot: repo, stateDir, lint: noLint });
     assert.equal(res.stage, "integrated");
     assert.equal(res.verifySkipped, false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("validatePlan skipWaveIds skips a history wave's unit checks but keeps global wave checks, and extraFilesReason raises the file limit to 6", () => {
+  const five = ["src/a.js", "src/b.js", "src/c.js", "src/d.js", "src/e.js"];
+  const history = {
+    planId: "skip-history",
+    waves: [
+      { id: "wave0", units: [sampleUnit("old-a", "src/a.js", { writeFiles: five })] },
+      { id: "wave1", units: [sampleUnit("new-a", "src/f.js"), sampleUnit("new-b", "src/g.js")] },
+    ],
+  };
+  const strict = validatePlan(history, { lint: noLint });
+  assert.equal(strict.ok, false);
+  assert.match(strict.problems.join("\n"), /Files has 5 entries, over the limit of 4/);
+  const skipped = validatePlan(history, { lint: noLint, skipWaveIds: ["wave0"] });
+  assert.equal(skipped.ok, true);
+  assert.deepEqual(skipped.compiled.map((c) => c.unitId), ["new-a", "new-b"]);
+
+  const cyclic = {
+    planId: "skip-cycle",
+    waves: [
+      { id: "w1", dependsOn: ["w2"], units: [sampleUnit("u1", "src/a.js")] },
+      { id: "w2", dependsOn: ["w1"], units: [sampleUnit("u2", "src/b.js")] },
+    ],
+  };
+  assert.match(validatePlan(cyclic, { lint: noLint, skipWaveIds: ["w1", "w2"] }).problems.join("\n"), /cycle/);
+
+  const extended = {
+    planId: "extended-files",
+    waves: [{ id: "w1", units: [sampleUnit("core", "src/a.js", { writeFiles: five }), sampleUnit("helper", "src/f.js")] }],
+  };
+  assert.match(validatePlan(extended, { lint: noLint }).problems.join("\n"), /Files has 5 entries, over the limit of 4/);
+  const withReason = {
+    ...extended,
+    waves: [{ ...extended.waves[0], units: [{ ...extended.waves[0].units[0], extraFilesReason: "five files share one contract" }, extended.waves[0].units[1]] }],
+  };
+  assert.equal(validatePlan(withReason, { lint: noLint }).ok, true);
+  const shortReason = {
+    ...extended,
+    waves: [{ ...extended.waves[0], units: [{ ...extended.waves[0].units[0], extraFilesReason: "tiny" }, extended.waves[0].units[1]] }],
+  };
+  assert.match(validatePlan(shortReason, { lint: noLint }).problems.join("\n"), /over the limit of 4/);
+  assert.equal(MAX_EXTENDED_FILES, 6);
+});
+
+test("CLI check --wave skips an already-integrated non-target history wave while no --wave still validates everything", () => {
+  const root = mkdtempSync(join(tmpdir(), "th-wave-check-"));
+  try {
+    const plan = {
+      planId: "skip-cli",
+      waves: [
+        { id: "wave0", units: [sampleUnit("legacy", "src/legacy.js", { writeFiles: ["src/l1.js", "src/l2.js", "src/l3.js", "src/l4.js", "src/l5.js"] })] },
+        { id: "wave1", units: [sampleUnit("mod-a", "src/a.js"), sampleUnit("mod-b", "src/b.js")] },
+      ],
+    };
+    const planFile = join(root, "plan.json");
+    writeFileSync(planFile, JSON.stringify(plan, null, 2));
+    const home = join(root, "home");
+    mkdirSync(join(home, "waves"), { recursive: true });
+    writeFileSync(join(home, "waves", "skip-cli.state.json"), JSON.stringify({ planId: "skip-cli", waves: { wave0: { status: "integrated" } } }));
+    const runCheck = (args = [], taskhandHome = home) =>
+      spawnSync(process.execPath, [CLI, "check", "--plan", planFile, ...args], {
+        encoding: "utf8",
+        env: { ...process.env, TASKHAND_HOME: taskhandHome },
+      });
+
+    const full = runCheck();
+    assert.equal(full.status, 2);
+    assert.match(full.stdout, /Files has 5 entries, over the limit of 4/);
+
+    const targeted = runCheck(["--wave", "wave0"]);
+    assert.equal(targeted.status, 2);
+    assert.match(targeted.stdout, /over the limit of 4/);
+
+    const skipped = runCheck(["--wave", "wave1"]);
+    assert.equal(skipped.status, 0);
+    const output = JSON.parse(skipped.stdout);
+    assert.equal(output.ok, true);
+    assert.equal(output.unitCount, 2);
+
+    const unrecorded = runCheck(["--wave", "wave1"], join(root, "empty-home"));
+    assert.equal(unrecorded.status, 2);
+    assert.match(unrecorded.stdout, /over the limit of 4/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("dispatchWave validates an integrated history wave lazily and still dispatches the target wave", async () => {
+  const { root, repo } = initTempGitRepo();
+  try {
+    const plan = {
+      planId: "skip-dispatch",
+      waves: [
+        { id: "wave0", units: [sampleUnit("legacy", "src/legacy.js", { writeFiles: ["src/l1.js", "src/l2.js", "src/l3.js", "src/l4.js", "src/l5.js"] })] },
+        { id: "wave1", units: [sampleUnit("mod-a", "src/a.js"), sampleUnit("mod-b", "src/b.js")] },
+      ],
+    };
+    const planFile = join(root, "plan.json");
+    writeFileSync(planFile, JSON.stringify(plan, null, 2));
+    const stateDir = join(root, "state");
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(join(stateDir, "skip-dispatch.state.json"), JSON.stringify({ planId: "skip-dispatch", waves: { wave0: { status: "integrated" } } }));
+    let dispatches = 0;
+    const res = await dispatchWave({ plan: planFile, wave: "wave1" }, {
+      repoRoot: repo,
+      stateDir,
+      wtRoot: join(root, "wt"),
+      lint: noLint,
+      env: {},
+      cliDispatchFn: async () => {
+        dispatches++;
+        return { ok: true, model: "worker", sessionId: `s-${dispatches}` };
+      },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(dispatches, 2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("record registers an external dispatch with task ids and commit heads, then verify and integrate consume it", async () => {
+  const { root, repo, git } = initTempGitRepo();
+  try {
+    const baseHead = git("rev-parse", "HEAD");
+    const planId = "record-wave";
+    const plan = {
+      planId,
+      date: "2026-11-30",
+      waves: [{ id: "w1", units: [sampleUnit("mod-a", "src/a.js"), sampleUnit("mod-b", "src/b.js")] }],
+    };
+    const planFile = join(root, "plan.json");
+    writeFileSync(planFile, JSON.stringify(plan, null, 2));
+    const stateDir = join(root, "state");
+    const unitA = makeUnitWorktree(git, baseHead, join(root, "wts", "aaaa1111"), "taskhand/aaaa1111", planId, "mod-a", { "src/a.js": "export const A = 1;\n" });
+    makeUnitWorktree(git, baseHead, join(root, "wts", "bbbb2222"), "taskhand/bbbb2222", planId, "mod-b", { "src/b.js": "export const B = 1;\n" });
+    const deps = { repoRoot: repo, stateDir, lint: noLint };
+    const opts = { plan: planFile, wave: "w1", units: `mod-a=${unitA.head}`, "task-ids": "mod-a=tid-a" };
+
+    assert.throws(() => recordWave({ ...opts, backend: "fax" }, deps), /--backend must be/);
+    const ghost = recordWave({ ...opts, units: `ghost=${unitA.head}` }, deps);
+    assert.equal(ghost.stage, "check");
+    assert.match(ghost.problems.join("\n"), /has no unit ghost/);
+    const badSha = recordWave({ ...opts, units: "mod-a=zzzz" }, deps);
+    assert.equal(badSha.stage, "check");
+    assert.match(badSha.problems.join("\n"), /cannot be resolved: zzzz/);
+
+    const recorded = recordWave(opts, deps);
+    assert.equal(recorded.ok, true);
+    assert.equal(recorded.stage, "recorded");
+    assert.equal(recorded.backend, "external");
+    assert.equal(recorded.baseHead, baseHead);
+    assert.equal(recorded.round, null);
+    const readWave = () => JSON.parse(readFileSync(join(stateDir, `${planId}.state.json`), "utf8")).waves.w1;
+    assert.equal(readWave().status, "dispatched");
+    assert.equal(readWave().backend, "external");
+    assert.equal(readWave().units["mod-a"].taskId, "tid-a");
+    assert.equal(readWave().units["mod-a"].headSha, unitA.head);
+    assert.equal(readWave().units["mod-b"], undefined);
+    assert.equal(waveStatus({ plan: planFile }, deps).waves[0].status, "dispatched");
+
+    assert.equal(integrateWave({ plan: planFile, wave: "w1", base: baseHead }, deps).stage, "verify_required");
+    const verified = await verifyWave({ plan: planFile, wave: "w1" }, { ...deps, env: {}, cliDispatchFn: async () => ({ ok: true, response: "[accepted]" }) });
+    assert.equal(verified.stage, "verified");
+    const integrated = integrateWave({ plan: planFile, wave: "w1", base: baseHead }, deps);
+    assert.equal(integrated.stage, "integrated");
+    assert.equal(readFileSync(join(repo, "src/a.js"), "utf8"), "export const A = 1;\n");
+
+    const closed = recordWave(opts, deps);
+    assert.equal(closed.ok, false);
+    assert.match(closed.problems.join("\n"), /already merged; cannot record a dispatch/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("record --rework bumps the round, records the rejected head as superseded, and refuses a non-rejected verdict", () => {
+  const { root, repo, git } = initTempGitRepo();
+  try {
+    const baseHead = git("rev-parse", "HEAD");
+    const planId = "record-rework";
+    const plan = {
+      planId,
+      date: "2026-11-30",
+      waves: [{ id: "w1", units: [sampleUnit("mod-a", "src/a.js"), sampleUnit("mod-b", "src/b.js")] }],
+    };
+    const planFile = join(root, "plan.json");
+    writeFileSync(planFile, JSON.stringify(plan, null, 2));
+    const stateDir = join(root, "state");
+    const statePath = join(stateDir, `${planId}.state.json`);
+    const deps = { repoRoot: repo, stateDir, lint: noLint };
+    const opts = { plan: planFile, wave: "w1", rework: true, "task-ids": "mod-a=tid-rw" };
+
+    const orphan = recordWave(opts, deps);
+    assert.equal(orphan.ok, false);
+    assert.match(orphan.problems.join("\n"), /no review record/);
+
+    const oldHead = "a".repeat(40);
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(statePath, JSON.stringify({
+      planId,
+      waves: {
+        w1: {
+          status: "dispatched",
+          baseHead,
+          verification: {
+            status: "rejected",
+            attempt: 2,
+            units: { "mod-a": { headSha: oldHead, worktreePath: null, branch: null } },
+            verdict: { verdict: "rejected", accepted: false, fixes: [{ index: 1, unitId: "mod-a", text: "src/a.js:1 rename A" }], reason: null },
+          },
+        },
+      },
+    }));
+
+    const recorded = recordWave(opts, deps);
+    assert.equal(recorded.ok, true);
+    assert.equal(recorded.stage, "recorded");
+    assert.equal(recorded.round, 1);
+    const wave = JSON.parse(readFileSync(statePath, "utf8")).waves.w1;
+    assert.equal(wave.status, "dispatched");
+    assert.equal(wave.rework.round, 1);
+    assert.deepEqual(wave.rework.supersededHeads, { "mod-a": [oldHead] });
+    assert.deepEqual(wave.rework.superseded["mod-a"], [{ headSha: oldHead, worktreePath: null, branch: null }]);
+    assert.equal(wave.verification.status, "rework_dispatched");
+    assert.equal(wave.units["mod-a"].taskId, "tid-rw");
+
+    const again = recordWave(opts, deps);
+    assert.equal(again.ok, false);
+    assert.match(again.problems.join("\n"), /rework_dispatched/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("verify --prepare writes the review order and pending snapshot without dispatching, and --commits refreshes the snapshot", async () => {
+  const { root, repo, git } = initTempGitRepo();
+  try {
+    const baseHead = git("rev-parse", "HEAD");
+    const planId = "prepare-verify";
+    const plan = {
+      planId,
+      date: "2026-11-30",
+      waves: [{ id: "w1", units: [sampleUnit("mod-a", "src/a.js"), sampleUnit("mod-b", "src/b.js")] }],
+    };
+    const planFile = join(root, "plan.json");
+    writeFileSync(planFile, JSON.stringify(plan, null, 2));
+    const stateDir = join(root, "state");
+    const wtA = makeUnitWorktree(git, baseHead, join(root, "wts", "aaaa1111"), "taskhand/aaaa1111", planId, "mod-a", { "src/a.js": "export const A = 1;\n" });
+    const wtB = makeUnitWorktree(git, baseHead, join(root, "wts", "bbbb2222"), "taskhand/bbbb2222", planId, "mod-b", { "src/b.js": "export const B = 1;\n" });
+    let runs = 0;
+    const deps = {
+      repoRoot: repo,
+      stateDir,
+      lint: noLint,
+      env: {},
+      cliDispatchFn: async () => {
+        runs++;
+        return { ok: true, response: "[accepted]" };
+      },
+    };
+    const readVerification = () => JSON.parse(readFileSync(join(stateDir, `${planId}.state.json`), "utf8")).waves.w1.verification;
+
+    const prepared = await verifyWave({ plan: planFile, wave: "w1", prepare: true }, deps);
+    assert.equal(prepared.ok, true);
+    assert.equal(prepared.stage, "manual_dispatch_required");
+    assert.equal(prepared.backend, "external");
+    assert.equal(runs, 0);
+    assert.equal(existsSync(prepared.taskFile), true);
+    assert.match(readFileSync(prepared.taskFile, "utf8"), /\[unit\] mod-a/);
+    assert.equal(readVerification().status, "pending");
+    const originalHead = readVerification().units["mod-a"].headSha;
+
+    const ghost = await verifyWave({ plan: planFile, wave: "w1", verdict: "[accepted]", commits: `ghost=${wtA.head}` }, deps);
+    assert.equal(ghost.stage, "check");
+    assert.match(ghost.problems.join("\n"), /references a unit missing from wave w1: ghost/);
+
+    const badSha = await verifyWave({ plan: planFile, wave: "w1", verdict: "[accepted]", commits: "mod-a=zzzz" }, deps);
+    assert.equal(badSha.stage, "check");
+    assert.match(badSha.problems.join("\n"), /cannot be resolved: zzzz/);
+
+    writeFiles(wtA.wtPath, { "src/a.js": "export const A = 2;\n" });
+    gitIn(wtA.wtPath, "add", ".");
+    gitIn(wtA.wtPath, "commit", "-m", `fix: rework ${unitCommitTag(planId, "mod-a")}`);
+    const newHead = gitIn(wtA.wtPath, "rev-parse", "HEAD");
+    assert.notEqual(newHead, originalHead);
+
+    const accepted = await verifyWave({ plan: planFile, wave: "w1", verdict: "[accepted]", commits: `mod-a=${newHead}` }, deps);
+    assert.equal(accepted.stage, "verified");
+    assert.equal(accepted.verification.units["mod-a"].headSha, newHead);
+    assert.equal(accepted.verification.units["mod-b"].headSha, readVerification().units["mod-b"].headSha);
+    assert.equal(runs, 0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
