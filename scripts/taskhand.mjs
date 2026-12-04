@@ -23,6 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { checkOrder } from "./order-check.mjs";
+import { buildCliHelp } from "./taskhand-schema.mjs";
 
 const HOME = homedir();
 const TASKHAND_HOME = join(HOME, ".taskhand");
@@ -544,6 +545,10 @@ try {
   if (import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? "")).href) {
     const opts = parseArgs(process.argv.slice(2));
     const cmd = opts._[0];
+    if (cmd === "help" || cmd === "-h" || opts.help === true) {
+      process.stdout.write(buildCliHelp() + "\n");
+      process.exit(0);
+    }
     if (cmd === "dispatch") await dispatch(opts);
     else if (cmd === "note") note(opts);
     else if (cmd === "log") showLog(opts);
