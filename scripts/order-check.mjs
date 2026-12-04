@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 
-import { readFileSync, realpathSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, realpathSync, statSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const MAX_REQUIREMENTS = 3;
 export const MAX_FILES = 4;
 export const MIN_CHECKS = 1;
+export const DEFAULT_LARGE_FILE_LINES = 500;
 
 export const VALIDATOR = fileURLToPath(new URL("../vendor/ilang/ilang_grammar_validator.py", import.meta.url));
 
@@ -89,18 +90,86 @@ function splitIlangBlocks(text) {
   return blocks;
 }
 
-const countItems = (lines) => lines.filter((l) => /^(?:\s*- |\s*\d+\.\s)/.test(l)).length;
+const itemTexts = (lines) =>
+  lines.filter((l) => /^(?:\s*- |\s*\d+\.\s)/.test(l)).map((l) => l.replace(/^(?:\s*- |\s*\d+\.\s)/, "").trim());
 
-function checkIlangOrder(text, lint, maxFiles = MAX_FILES) {
+const countItems = (lines) => itemTexts(lines).length;
+
+const countLines = (content) => {
+  if (!content) return 0;
+  const lines = content.split("\n").length;
+  return content.endsWith("\n") ? lines - 1 : lines;
+};
+
+const RESEARCH_SCOPE = /\b(?:research|survey|audit|inventory|scan)\w*|调研|盘点|扫描|巡检/i;
+
+function collectScope(fileEntries, repoRoot, largeFileLines) {
+  const largeFiles = [];
+  const directoryEntries = [];
+  const root = repoRoot ? resolve(repoRoot) : null;
+  const insideRoot = (path) => {
+    const rel = relative(root, path);
+    return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  };
+  for (const entry of fileEntries) {
+    if (entry.endsWith("/")) {
+      directoryEntries.push(entry);
+      continue;
+    }
+    if (!root) continue;
+    const path = resolve(root, entry);
+    if (!insideRoot(path)) continue;
+    let info;
+    let content;
+    try {
+      info = statSync(path);
+      if (info.isFile()) content = readFileSync(path, "utf8");
+    } catch {
+      continue;
+    }
+    if (info.isDirectory()) directoryEntries.push(entry);
+    else if (content !== undefined) {
+      const lines = countLines(content);
+      if (lines > largeFileLines) largeFiles.push({ path: entry, lines });
+    }
+  }
+  return { largeFiles, directoryEntries };
+}
+
+function collectWarnings(fileEntries, scopeText, repoRoot, largeFileLines) {
+  const scope = collectScope(fileEntries, repoRoot, largeFileLines);
+  const warnings = scope.largeFiles.map(
+    ({ path, lines }) =>
+      `${path} has ${lines} lines, over ${largeFileLines}; consider splitting it into a module order`,
+  );
+  for (const path of scope.directoryEntries)
+    warnings.push(`${path} is a directory-wide scope; split it into per-file shards`);
+  if (fileEntries.length >= 3 && RESEARCH_SCOPE.test(scopeText))
+    warnings.push(
+      `Files has ${fileEntries.length} entries and the objective/requirements describe research work; split it into parallel orders by object`,
+    );
+  return {
+    warnings,
+    largeFiles: scope.largeFiles.map(({ path }) => path),
+    hasDirectoryScope: scope.directoryEntries.length > 0,
+  };
+}
+
+function checkIlangOrder(
+  text,
+  { lint = lintIlang, maxFiles = MAX_FILES, repoRoot, largeFileLines = DEFAULT_LARGE_FILE_LINES } = {},
+) {
   const blocks = splitIlangBlocks(text);
   const of = (marker) => blocks.filter((b) => b.head.startsWith(marker));
   const body = (marker) => of(marker).flatMap((b) => b.body);
 
   const requirements = countItems(body(ILANG_BLOCKS.requirements));
-  const files = countItems(body(ILANG_BLOCKS.files));
+  const fileEntries = itemTexts(body(ILANG_BLOCKS.files));
+  const files = fileEntries.length;
   const checks = of(ILANG_BLOCKS.acceptance).filter((b) => /\|check:cmd\|/.test(b.head) && /\|run:"[^"]+"/.test(b.head)).length;
   const objective = of(ILANG_BLOCKS.objective)[0];
-  const steps = findSteps(stripMentions([...(objective?.body ?? []), ...body(ILANG_BLOCKS.requirements)].join("\n")));
+  const scopeText = stripMentions([...(objective?.body ?? []), ...body(ILANG_BLOCKS.requirements)].join("\n"));
+  const steps = findSteps(scopeText);
 
   const problems = [];
   const nonBlank = text.split("\n").filter((l) => l.trim());
@@ -116,7 +185,21 @@ function checkIlangOrder(text, lint, maxFiles = MAX_FILES) {
   if (steps.length) problems.push(`Goal/Requirements contain sequential-step words: ${steps.join(", ")} — split the order`);
   for (const l of lint(text)) problems.push(`iLang check: ${l}`);
 
-  return { ok: problems.length === 0, problems, stats: { requirements, files, checks, steps } };
+  const scope = collectWarnings(fileEntries, scopeText, repoRoot, largeFileLines);
+
+  return {
+    ok: problems.length === 0,
+    problems,
+    warnings: scope.warnings,
+    stats: {
+      requirements,
+      files,
+      checks,
+      steps,
+      largeFiles: scope.largeFiles,
+      hasDirectoryScope: scope.hasDirectoryScope,
+    },
+  };
 }
 
 function splitLegacySections(text) {
@@ -138,14 +221,19 @@ function splitLegacySections(text) {
   return sections;
 }
 
-function checkLegacyOrder(text, maxFiles = MAX_FILES) {
+function checkLegacyOrder(
+  text,
+  { maxFiles = MAX_FILES, repoRoot, largeFileLines = DEFAULT_LARGE_FILE_LINES } = {},
+) {
   const sections = splitLegacySections(text);
   const lines = (name) => sections.get(name)?.lines ?? [];
 
   const requirements = countItems(lines("Requirements"));
-  const files = countItems(lines("Files"));
+  const fileEntries = itemTexts(lines("Files"));
+  const files = fileEntries.length;
   const checks = (lines("Acceptance").join("\n").match(/check:"[^"]*"/g) ?? []).length;
-  const steps = findSteps(stripMentions([...lines("Goal"), ...lines("Requirements")].join("\n")));
+  const scopeText = stripMentions([...lines("Goal"), ...lines("Requirements")].join("\n"));
+  const steps = findSteps(scopeText);
 
   const problems = [];
   for (const name of LEGACY_SECTIONS) if (!sections.has(name)) problems.push(`missing section "${name}"`);
@@ -155,24 +243,66 @@ function checkLegacyOrder(text, maxFiles = MAX_FILES) {
   if (checks < MIN_CHECKS) problems.push(`Acceptance has no check:"…" item`);
   if (steps.length) problems.push(`Goal/Requirements contain sequential-step words: ${steps.join(", ")} — split the order`);
 
-  return { ok: problems.length === 0, problems, stats: { requirements, files, checks, steps } };
+  const scope = collectWarnings(fileEntries, scopeText, repoRoot, largeFileLines);
+
+  return {
+    ok: problems.length === 0,
+    problems,
+    warnings: scope.warnings,
+    stats: {
+      requirements,
+      files,
+      checks,
+      steps,
+      largeFiles: scope.largeFiles,
+      hasDirectoryScope: scope.hasDirectoryScope,
+    },
+  };
 }
 
-export function checkOrder(text, { lint = lintIlang, maxFiles = MAX_FILES } = {}) {
-  return isIlangOrder(text) ? checkIlangOrder(text, lint, maxFiles) : checkLegacyOrder(text, maxFiles);
+export function checkOrder(
+  text,
+  { lint = lintIlang, maxFiles = MAX_FILES, repoRoot, largeFileLines = DEFAULT_LARGE_FILE_LINES } = {},
+) {
+  return isIlangOrder(text)
+    ? checkIlangOrder(text, { lint, maxFiles, repoRoot, largeFileLines })
+    : checkLegacyOrder(text, { maxFiles, repoRoot, largeFileLines });
 }
 
 try {
   if (import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? "")).href) {
     const argv = process.argv.slice(2);
-    const flagAt = argv.indexOf("--max-files");
-    const file = argv.find((arg, index) => !arg.startsWith("--") && (flagAt === -1 || index !== flagAt + 1));
-    const maxFiles = flagAt === -1 ? MAX_FILES : Number(argv[flagAt + 1]);
-    if (!file || !Number.isInteger(maxFiles) || maxFiles < 1) {
-      process.stderr.write("usage: node order-check.mjs <order-file> [--max-files <positive int>]\n");
+    const valueFlags = ["--max-files", "--repo", "--large-file-lines"];
+    const flagValue = (name) => {
+      const at = argv.indexOf(name);
+      return at === -1 ? undefined : argv[at + 1];
+    };
+    const missingFlagValue = (name) => {
+      const value = flagValue(name);
+      return argv.includes(name) && (value === undefined || value.startsWith("--"));
+    };
+    const maxFilesRaw = flagValue("--max-files");
+    const maxFiles = maxFilesRaw === undefined ? MAX_FILES : Number(maxFilesRaw);
+    const largeFileLinesRaw = flagValue("--large-file-lines");
+    const largeFileLines = largeFileLinesRaw === undefined ? DEFAULT_LARGE_FILE_LINES : Number(largeFileLinesRaw);
+    const repoRoot = flagValue("--repo");
+    const file = argv.find(
+      (arg, index) => !arg.startsWith("--") && !valueFlags.includes(argv[index - 1]),
+    );
+    if (
+      !file ||
+      valueFlags.some((name) => missingFlagValue(name)) ||
+      !Number.isInteger(maxFiles) ||
+      maxFiles < 1 ||
+      !Number.isInteger(largeFileLines) ||
+      largeFileLines < 1
+    ) {
+      process.stderr.write(
+        "usage: node order-check.mjs <order-file> [--max-files <positive int>] [--repo <repo dir>] [--large-file-lines <positive int>]\n",
+      );
       process.exitCode = 1;
     } else {
-      const result = checkOrder(readFileSync(file, "utf8"), { maxFiles });
+      const result = checkOrder(readFileSync(file, "utf8"), { maxFiles, repoRoot, largeFileLines });
       process.stdout.write(JSON.stringify(result, null, 2) + "\n");
       process.exitCode = result.ok ? 0 : 1;
     }
