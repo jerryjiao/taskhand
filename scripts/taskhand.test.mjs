@@ -30,6 +30,16 @@ test("direct run: no args → usage error exit 2; the log subcommand works as be
   assert.ok(log.stdout.length > 0);
 });
 
+test("help: help, --help and -h print the CLI help and exit 0; no args still exits 2", () => {
+  for (const args of [["help"], ["--help"], ["-h"]]) {
+    const r = spawnSync(process.execPath, [TASKHAND, ...args], { encoding: "utf8" });
+    assert.equal(r.status, 0, args.join(" "));
+    assert.match(r.stdout, /^taskhand: dispatch\|note\|log/);
+    assert.match(r.stdout, /--prompt-file/);
+    assert.match(r.stdout, /--kind exception\|takeover\|rework\|publish\|rollback/);
+  }
+});
+
 test("running the CLI via a symlink works as before (the ~/.claude/skills symlink case; the test removes only its own temp symlink)", () => {
   const dir = mkdtempSync(join(tmpdir(), "taskhand-cli-link-"));
   try {
