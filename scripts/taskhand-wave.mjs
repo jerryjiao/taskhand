@@ -1809,6 +1809,17 @@ export async function reworkWave(opts, deps = {}) {
       problems: [`wave ${waveId} has no rejected review verdict (current ${verification?.status ?? "no review record"}); no rework needed`],
     };
   }
+  if (verification.evidenceAudit?.ok === false) {
+    const missingIndexes = verification.evidenceAudit.missingIndexes ?? [];
+    return {
+      ok: false,
+      stage: "verdict_invalid",
+      planId: plan.planId,
+      waveId,
+      problems: [`verdict rejected items missing locating evidence: ${missingIndexes.join(", ")}`],
+      missingIndexes,
+    };
+  }
 
   const env = deps.env ?? process.env;
   const round = (waveState.rework?.round ?? 0) + 1;

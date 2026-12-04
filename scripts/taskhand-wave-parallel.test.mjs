@@ -13,6 +13,7 @@ import {
   dispatchWave,
   integrateWave,
   recordWave,
+  reworkWave,
   unitCommitTag,
   validatePlan,
   verifyWave,
@@ -462,6 +463,64 @@ test("integrate --units lands a reviewed subset, verify gates the rest per unit,
     assert.equal(duplicate.ok, false);
     assert.equal(duplicate.stage, "check");
     assert.match(duplicate.problems.join("\n"), /already integrated; integrate cannot run twice/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("reworkWave refuses a rejected verdict whose fix items carry no locating evidence", async () => {
+  const { root, repo, git } = initTempGitRepo();
+  try {
+    const baseHead = git("rev-parse", "HEAD");
+    const planId = "evidence-gate";
+    const plan = {
+      planId,
+      waves: [{ id: "w1", singleUnitReason: "micro-fix", singleUnitNote: "Single-file micro change", units: [unit("mod-a", "src/a.js")] }],
+    };
+    const planFile = writePlan(root, plan);
+    const stateDir = join(root, "state");
+    const wtRoot = join(root, "wt");
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(
+      join(stateDir, `${planId}.state.json`),
+      JSON.stringify({
+        planId,
+        waves: {
+          w1: {
+            status: "dispatched",
+            baseHead,
+            reports: [],
+            verification: {
+              status: "rejected",
+              units: { "mod-a": { headSha: "a".repeat(40) } },
+              verdict: { verdict: "rejected", accepted: false, fixes: [{ index: 1, unitId: "mod-a", text: "rename the export" }], reason: null },
+              evidenceAudit: { ok: false, missingIndexes: [1] },
+            },
+          },
+        },
+      }),
+    );
+    let dispatches = 0;
+    const res = await reworkWave(
+      { plan: planFile, wave: "w1" },
+      {
+        repoRoot: repo,
+        stateDir,
+        wtRoot,
+        lint: noLint,
+        env: {},
+        cliDispatchFn: async () => {
+          dispatches++;
+          return { ok: true, model: "worker-env", sessionId: `sess-${dispatches}` };
+        },
+      },
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.stage, "verdict_invalid");
+    assert.deepEqual(res.missingIndexes, [1]);
+    assert.match(res.problems.join("\n"), /verdict rejected items missing locating evidence: 1/);
+    assert.equal(dispatches, 0);
+    assert.equal(existsSync(wtRoot), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
