@@ -87,7 +87,7 @@ const CLI_NOTE_KINDS = Object.freeze(["exception", "takeover", "rework", "publis
 
 const COMMENTABLE_EXTS = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".css"]);
 const DIRECTIVE_PATTERNS = [
-  /^\s*#!/, /^\s*eslint(?:-disable(?:-next-line|-line)?|-enable)?(?:\s|$)/i,
+  /^\s*#!/, /^\s*eslint-(?:disable(?:-next-line|-line)?|enable)(?:\s|$)/i,
   /^\s*@ts-(?:expect-error|ignore|nocheck|check)(?:\s|$|:)/, /(?:^|\s)noqa(?::|\s|$)/i,
   /\bSPDX-[A-Za-z0-9-]+\s*:/i, /@license\b/i,
   /^\s*(?:license\b|licensed\s+under\b|copyright\b|(?:mit|apache|bsd|isc|gpl|lgpl|mpl)\s+license\b)/i,

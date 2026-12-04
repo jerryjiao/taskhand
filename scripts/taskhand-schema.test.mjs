@@ -121,6 +121,7 @@ test("checkDiffNoComments ignores directives and urls and flags added comments",
         "/* block comment */",
         "// @ts-expect-error",
         "// eslint-disable-next-line no-console",
+        "// eslint is not configured here",
         "/* Copyright 2026 Example */",
         "// SPDX-License-Identifier: MIT",
         "const ratio = /a\\/b/;",
@@ -142,6 +143,7 @@ test("checkDiffNoComments ignores directives and urls and flags added comments",
       [
         ["a.mjs", 3, "line"],
         ["a.mjs", 4, "block"],
+        ["a.mjs", 7, "line"],
       ],
     );
   });
