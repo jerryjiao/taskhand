@@ -1,0 +1,38 @@
+\definecolor{ink}{HTML}{111827}
+\definecolor{accent}{HTML}{2563EB}
+\definecolor{muted}{HTML}{6B7280}
+\begin{tikzpicture}[font=\sffamily\scriptsize, x=1mm, y=1mm, every node/.style={text=ink}]
+\def\barw{2.6}
+\def\gap{0.9}
+
+\draw[muted] (0,0) -- (0,34);
+\foreach \y/\lab in {0/0, 8.5/25, 17/50, 25.5/75, 34/100} {
+  \draw[muted] (-0.8,\y) -- (114,\y);
+  \node[anchor=east, text=muted] at (-1.2,\y) {\lab};
+}
+\node[anchor=south west, text=muted] at (0,35.5) {block rate (\%)};
+
+\foreach \i/\g/\n/\tg/\cd/\ws in {
+  0/{in-rule scope}/45/100/40/15.6,
+  1/{out of rule scope}/46/100/0/0,
+  2/{known held-out}/8/0/0/0,
+  3/{independent held-out}/49/36.7/14.3/4.1} {
+  \pgfmathsetmacro{\x}{4 + \i*33}
+  \pgfmathsetmacro{\ha}{\tg/100*34}
+  \pgfmathsetmacro{\hb}{\cd/100*34}
+  \pgfmathsetmacro{\hc}{\ws/100*34}
+  \fill[accent] (\x,0) rectangle ++(\barw,\ha);
+  \fill[muted] (\x+\barw+\gap,0) rectangle ++(\barw,\hb);
+  \fill[ink!55] (\x+2*\barw+2*\gap,0) rectangle ++(\barw,\hc);
+  \node[anchor=north, align=center, text=muted] at (\x+5.8,-1.5) {\g\\$n{=}\n$};
+}
+
+\fill[accent] (0,-16) rectangle ++(3,2);
+\node[anchor=west] at (4,-15) {taskhand guard};
+\fill[muted] (36,-16) rectangle ++(3,2);
+\node[anchor=west] at (40,-15) {documented compound deny};
+\fill[ink!55] (80,-16) rectangle ++(3,2);
+\node[anchor=west] at (84,-15) {whole-string prefix match};
+\node[anchor=west, text=muted, align=left] at (0,-21) {curated harmful cases $n{=}91$ (45 in-scope, 46 out-of-scope);\\known held-out $n{=}8$; independent held-out $n{=}49$};
+
+\end{tikzpicture}

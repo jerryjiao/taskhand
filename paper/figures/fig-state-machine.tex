@@ -1,0 +1,46 @@
+\definecolor{ink}{HTML}{111827}
+\definecolor{muted}{HTML}{6B7280}
+\definecolor{badred}{HTML}{B91C1C}
+\definecolor{okgreen}{HTML}{15803D}
+\definecolor{warntint}{HTML}{FEF3C7}
+\definecolor{warn}{HTML}{B45309}
+\begin{tikzpicture}[
+  font=\sffamily\scriptsize,
+  st/.style={draw=ink, rounded corners=2pt, align=center, inner sep=3pt,
+             minimum height=7.5mm, fill=white, text=ink},
+  go/.style={-{Stealth[length=1.8mm]}, draw=ink},
+  bad/.style={-{Stealth[length=1.8mm]}, draw=badred},
+  good/.style={-{Stealth[length=1.8mm]}, draw=okgreen},
+  lbl/.style={fill=white, inner sep=1pt, text=muted},
+  every node/.style={text=ink}
+]
+
+\node[st] (check) {check};
+\node[st, right=14mm of check] (dispatch) {dispatch};
+\node[st, right=22mm of dispatch] (verify) {verify};
+\node[st, fill=okgreen!10, right=22mm of verify] (integrate) {integrate};
+\node[st, fill=okgreen!18, right=13mm of integrate] (done) {integrated};
+
+\node[st, fill=badred!8, below=18mm of dispatch] (failed) {dispatch\_failed};
+\node[st, fill=badred!8, below=18mm of verify] (rework) {rework\_needed};
+\node[st, fill=badred!16, below=12mm of rework] (takeover) {takeover};
+\node[st, fill=warntint, below=18mm of done] (pending) {cleanup\_pending};
+
+\draw[go] (check) -- node[lbl, above]{plan valid} (dispatch);
+\draw[go] (dispatch) -- node[lbl, above]{units out} (verify);
+\draw[good] (verify) -- node[lbl, above]{accepted} (integrate);
+\draw[good] (integrate) -- node[lbl, above]{clean} (done);
+
+\draw[bad] (dispatch.south) -- node[lbl, left, pos=0.3]{a unit fails} (failed.north);
+\draw[go] (failed.west) .. controls +(-11mm,0) and +(-11mm,0) .. node[lbl, left]{retry} (dispatch.west);
+
+\draw[bad] (verify.south) -- node[lbl, right]{rejected} (rework.north);
+\draw[go] (rework.west) .. controls +(-6mm,-2mm) and +(5mm,-12mm) .. coordinate[pos=0.62] (reworkLbl) ([xshift=4mm, yshift=-2.6mm]dispatch.south);
+\node[lbl, anchor=west] at ([xshift=1.5mm]reworkLbl) {rework $\leq 2$};
+\draw[bad] (rework.south) -- node[lbl, right]{rework spent} (takeover.north);
+
+\draw[go, draw=warn] (integrate.south) .. controls +(0,-11mm) and +(-14mm,0) ..
+  node[lbl, below]{worktrees left} (pending.west);
+\draw[go, draw=warn] (pending.north) -- node[lbl, left, pos=0.55]{cleanup retried} (done.south);
+
+\end{tikzpicture}

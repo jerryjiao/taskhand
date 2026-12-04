@@ -1,0 +1,45 @@
+\definecolor{ink}{HTML}{111827}
+\definecolor{accent}{HTML}{2563EB}
+\definecolor{muted}{HTML}{6B7280}
+\definecolor{warn}{HTML}{B45309}
+\definecolor{badred}{HTML}{B91C1C}
+\begin{tikzpicture}[font=\sffamily\scriptsize, x=1mm, y=1mm, every node/.style={text=ink}]
+\def\rowh{4.4}
+
+\node[anchor=west, font=\sffamily\footnotesize\bfseries] at (0,30) {Events over 47 days};
+\node[anchor=west, text=muted] at (0,26) {$n{=}896$, 33 active days};
+
+\foreach \i/\name/\count/\share/\col in {
+  0/dispatch/469/52.3/accent,
+  1/exception/249/27.8/muted,
+  2/publish/89/9.9/ink!45,
+  3/rework/80/8.9/warn,
+  4/takeover/9/1.0/badred} {
+  \pgfmathsetmacro{\y}{20 - \i*\rowh - \i*1.1}
+  \pgfmathsetmacro{\w}{max(\share/52.3*34, 0.7)}
+  \node[anchor=east] at (-1,\y+\rowh/2) {\name};
+  \fill[\col] (0,\y) rectangle ++(\w,\rowh);
+  \node[anchor=west] at (\w+1,\y+\rowh/2) {\count\ (\share\%)};
+}
+
+\begin{scope}[xshift=62mm]
+\node[anchor=west, font=\sffamily\footnotesize\bfseries] at (0,30) {146 waves};
+\node[anchor=west, text=muted] at (0,26) {127 plans, 5 projects};
+
+\def\bw{5.2}
+\foreach \k/\c in {0/4, 1/56, 2/35, 3/31, 4/18, 5/2} {
+  \pgfmathsetmacro{\x}{\k*(\bw+1.6)}
+  \pgfmathsetmacro{\h}{max(\c/56*16, 0.5)}
+  \fill[accent] (\x,0) rectangle ++(\bw,\h);
+  \node[anchor=south, text=muted] at (\x+\bw/2,\h+0.4) {\c};
+  \node[anchor=north] at (\x+\bw/2,-0.6) {\k};
+}
+\node[anchor=north, text=muted] at (19,-7) {units dispatched in parallel};
+
+\node[anchor=west, align=left] at (0,-19)
+  {integrated 59\quad cleanup\_pending 33\\dispatched 51\quad rework\_needed 1\\dispatch\_failed 2};
+\node[anchor=west, text=muted, align=left] at (0,-30)
+  {verify: accepted 26, rejected 4,\\pending 11, failed 2, none 103};
+\end{scope}
+
+\end{tikzpicture}

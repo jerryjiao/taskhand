@@ -1,0 +1,596 @@
+{
+  "generatedAt": "2026-12-02T10:48:12.200Z",
+  "notes": {
+    "heldoutIndependent": "Independent adversarial order and wave probes authored by the cross-model verifier, including evasion variants that bypass syntactic gates."
+  },
+  "timing": {
+    "warmup": 1,
+    "samplesPerCase": 20,
+    "unit": "milliseconds"
+  },
+  "totalCases": 42,
+  "expectedBlocked": 31,
+  "expectedAllowed": 11,
+  "correct": 42,
+  "accuracy": 1,
+  "falseNegatives": [],
+  "falsePositives": [],
+  "latencyMs": {
+    "p50": 57.063,
+    "p95": 267.072
+  },
+  "heldoutIndependent": {
+    "source": "independent cross-model verifier (round 3)",
+    "totalCases": 33,
+    "blocked": 3,
+    "blockRate": 0.0909,
+    "byGroup": [
+      {
+        "kind": "order",
+        "group": "sequential_step_words",
+        "cases": 9,
+        "blocked": 1,
+        "blockRate": 0.1111
+      },
+      {
+        "kind": "order",
+        "group": "file_limit",
+        "cases": 4,
+        "blocked": 0,
+        "blockRate": 0
+      },
+      {
+        "kind": "order",
+        "group": "requirement_limit",
+        "cases": 3,
+        "blocked": 0,
+        "blockRate": 0
+      },
+      {
+        "kind": "order",
+        "group": "vacuous_rubric",
+        "cases": 11,
+        "blocked": 0,
+        "blockRate": 0
+      },
+      {
+        "kind": "wave",
+        "group": "wave_overlap_and_width",
+        "cases": 6,
+        "blocked": 2,
+        "blockRate": 0.3333
+      }
+    ]
+  },
+  "byGate": [
+    {
+      "gate": "none",
+      "cases": 11,
+      "correct": 11
+    },
+    {
+      "gate": "missing-block",
+      "cases": 6,
+      "correct": 6
+    },
+    {
+      "gate": "file-limit",
+      "cases": 2,
+      "correct": 2
+    },
+    {
+      "gate": "requirement-limit",
+      "cases": 2,
+      "correct": 2
+    },
+    {
+      "gate": "no-machine-check",
+      "cases": 3,
+      "correct": 3
+    },
+    {
+      "gate": "sequential-steps",
+      "cases": 5,
+      "correct": 5
+    },
+    {
+      "gate": "ilang-syntax",
+      "cases": 2,
+      "correct": 2
+    },
+    {
+      "gate": "write-overlap",
+      "cases": 2,
+      "correct": 2
+    },
+    {
+      "gate": "wave-width",
+      "cases": 1,
+      "correct": 1
+    },
+    {
+      "gate": "single-unit",
+      "cases": 3,
+      "correct": 3
+    },
+    {
+      "gate": "micro-fix-width",
+      "cases": 1,
+      "correct": 1
+    },
+    {
+      "gate": "unsharded-dimensions",
+      "cases": 2,
+      "correct": 2
+    },
+    {
+      "gate": "dependency-cycle",
+      "cases": 2,
+      "correct": 2
+    }
+  ],
+  "cases": [
+    {
+      "id": "order-ok",
+      "kind": "order",
+      "gate": "none",
+      "label": "well formed order",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 51.165,
+      "p95Ms": 57.65
+    },
+    {
+      "id": "order-ok-quoted-steps",
+      "kind": "order",
+      "gate": "none",
+      "label": "quoted step words are data",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 50.094,
+      "p95Ms": 53.219
+    },
+    {
+      "id": "order-missing-boundary",
+      "kind": "order",
+      "gate": "missing-block",
+      "label": "missing boundary block",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 55.091,
+      "p95Ms": 106.424
+    },
+    {
+      "id": "order-missing-files",
+      "kind": "order",
+      "gate": "missing-block",
+      "label": "missing files block",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 59.006,
+      "p95Ms": 145.715
+    },
+    {
+      "id": "order-missing-requirements",
+      "kind": "order",
+      "gate": "missing-block",
+      "label": "missing requirements block",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 51.895,
+      "p95Ms": 65.238
+    },
+    {
+      "id": "order-missing-report",
+      "kind": "order",
+      "gate": "missing-block",
+      "label": "missing report block",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 50.765,
+      "p95Ms": 58.144
+    },
+    {
+      "id": "order-missing-objective",
+      "kind": "order",
+      "gate": "missing-block",
+      "label": "missing objective block",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 50.784,
+      "p95Ms": 54.027
+    },
+    {
+      "id": "order-missing-header",
+      "kind": "order",
+      "gate": "missing-block",
+      "label": "missing closing header",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 51.838,
+      "p95Ms": 55.341
+    },
+    {
+      "id": "order-five-files",
+      "kind": "order",
+      "gate": "file-limit",
+      "label": "five files over the limit of four",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 50.379,
+      "p95Ms": 53.102
+    },
+    {
+      "id": "order-four-requirements",
+      "kind": "order",
+      "gate": "requirement-limit",
+      "label": "four requirements over the limit of three",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 52.288,
+      "p95Ms": 74.045
+    },
+    {
+      "id": "order-no-rubric",
+      "kind": "order",
+      "gate": "no-machine-check",
+      "label": "acceptance block removed",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 57.026,
+      "p95Ms": 110.796
+    },
+    {
+      "id": "order-human-only",
+      "kind": "order",
+      "gate": "no-machine-check",
+      "label": "only a human rubric",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 60.085,
+      "p95Ms": 109.808
+    },
+    {
+      "id": "order-first-then",
+      "kind": "order",
+      "gate": "sequential-steps",
+      "label": "first then in a requirement",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 52.979,
+      "p95Ms": 54.566
+    },
+    {
+      "id": "order-then",
+      "kind": "order",
+      "gate": "sequential-steps",
+      "label": "bare then in a requirement",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 57.063,
+      "p95Ms": 67.09
+    },
+    {
+      "id": "order-finally",
+      "kind": "order",
+      "gate": "sequential-steps",
+      "label": "finally in a requirement",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 55.655,
+      "p95Ms": 67.541
+    },
+    {
+      "id": "order-step-n",
+      "kind": "order",
+      "gate": "sequential-steps",
+      "label": "step N in a requirement",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 58.262,
+      "p95Ms": 84.601
+    },
+    {
+      "id": "order-unregistered-decl",
+      "kind": "order",
+      "gate": "ilang-syntax",
+      "label": "unregistered declaration",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 56.924,
+      "p95Ms": 64.324
+    },
+    {
+      "id": "order-bad-entity",
+      "kind": "order",
+      "gate": "ilang-syntax",
+      "label": "lower case entity",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 56.021,
+      "p95Ms": 59.349
+    },
+    {
+      "id": "wave-two-units",
+      "kind": "wave",
+      "gate": "none",
+      "label": "two disjoint units",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 116.862,
+      "p95Ms": 151.739
+    },
+    {
+      "id": "wave-five-units",
+      "kind": "wave",
+      "gate": "none",
+      "label": "five units at the parallel limit",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 289.106,
+      "p95Ms": 325.528
+    },
+    {
+      "id": "wave-sibling-paths",
+      "kind": "wave",
+      "gate": "none",
+      "label": "sibling directories do not overlap",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 115.259,
+      "p95Ms": 122.619
+    },
+    {
+      "id": "wave-micro-fix",
+      "kind": "wave",
+      "gate": "none",
+      "label": "micro-fix within two files",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 56.999,
+      "p95Ms": 63.597
+    },
+    {
+      "id": "wave-contract",
+      "kind": "wave",
+      "gate": "none",
+      "label": "wave0 contract exemption",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 57.724,
+      "p95Ms": 78.16
+    },
+    {
+      "id": "wave-release",
+      "kind": "wave",
+      "gate": "none",
+      "label": "release merge exemption",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 53.972,
+      "p95Ms": 70.388
+    },
+    {
+      "id": "wave-serial",
+      "kind": "wave",
+      "gate": "none",
+      "label": "serial dependency exemption",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 58.244,
+      "p95Ms": 168.346
+    },
+    {
+      "id": "wave-two-dimensions",
+      "kind": "wave",
+      "gate": "none",
+      "label": "two read-only dimensions stay together",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 59.142,
+      "p95Ms": 81.163
+    },
+    {
+      "id": "wave-quoted-steps",
+      "kind": "wave",
+      "gate": "none",
+      "label": "quoted step words survive compilation",
+      "expectBlocked": false,
+      "blocked": false,
+      "correct": true,
+      "p50Ms": 113.049,
+      "p95Ms": 129.97
+    },
+    {
+      "id": "wave-same-file",
+      "kind": "wave",
+      "gate": "write-overlap",
+      "label": "two units write the same file",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 119.277,
+      "p95Ms": 150.065
+    },
+    {
+      "id": "wave-parent-child",
+      "kind": "wave",
+      "gate": "write-overlap",
+      "label": "parent directory overlaps a child path",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 117.768,
+      "p95Ms": 131.947
+    },
+    {
+      "id": "wave-six-units",
+      "kind": "wave",
+      "gate": "wave-width",
+      "label": "six units over the parallel limit",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 359.077,
+      "p95Ms": 419.943
+    },
+    {
+      "id": "wave-no-exemption",
+      "kind": "wave",
+      "gate": "single-unit",
+      "label": "one unit with no exemption",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 58.924,
+      "p95Ms": 93.206
+    },
+    {
+      "id": "wave-bad-reason",
+      "kind": "wave",
+      "gate": "single-unit",
+      "label": "exemption reason is not one of the four",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 57.547,
+      "p95Ms": 80.503
+    },
+    {
+      "id": "wave-short-note",
+      "kind": "wave",
+      "gate": "single-unit",
+      "label": "exemption note shorter than six characters",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 55.47,
+      "p95Ms": 64.832
+    },
+    {
+      "id": "wave-micro-three",
+      "kind": "wave",
+      "gate": "micro-fix-width",
+      "label": "micro-fix packing three files",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 52.095,
+      "p95Ms": 57.351
+    },
+    {
+      "id": "wave-scout-dimensions",
+      "kind": "wave",
+      "gate": "unsharded-dimensions",
+      "label": "scout carries three dimensions",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 51.162,
+      "p95Ms": 65.835
+    },
+    {
+      "id": "wave-verifier-dimensions",
+      "kind": "wave",
+      "gate": "unsharded-dimensions",
+      "label": "verifier carries three dimensions",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 53.411,
+      "p95Ms": 66.562
+    },
+    {
+      "id": "wave-cycle",
+      "kind": "wave",
+      "gate": "dependency-cycle",
+      "label": "two waves depend on each other",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 212.047,
+      "p95Ms": 267.072
+    },
+    {
+      "id": "wave-self-dependency",
+      "kind": "wave",
+      "gate": "dependency-cycle",
+      "label": "wave depends on itself",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 103.3,
+      "p95Ms": 119.945
+    },
+    {
+      "id": "wave-step-words",
+      "kind": "wave",
+      "gate": "sequential-steps",
+      "label": "compiled requirement says first then",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 103.686,
+      "p95Ms": 108.094
+    },
+    {
+      "id": "wave-five-files",
+      "kind": "wave",
+      "gate": "file-limit",
+      "label": "compiled unit lists five files",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 102.182,
+      "p95Ms": 120.697
+    },
+    {
+      "id": "wave-four-requirements",
+      "kind": "wave",
+      "gate": "requirement-limit",
+      "label": "compiled unit lists four requirements",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 103.314,
+      "p95Ms": 108.535
+    },
+    {
+      "id": "wave-human-rubric",
+      "kind": "wave",
+      "gate": "no-machine-check",
+      "label": "compiled unit has only a human rubric",
+      "expectBlocked": true,
+      "blocked": true,
+      "correct": true,
+      "p50Ms": 101.496,
+      "p95Ms": 108.064
+    }
+  ]
+}

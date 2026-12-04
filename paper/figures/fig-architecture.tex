@@ -1,0 +1,39 @@
+\definecolor{ink}{HTML}{111827}
+\definecolor{accent}{HTML}{2563EB}
+\definecolor{muted}{HTML}{6B7280}
+\definecolor{warn}{HTML}{B45309}
+\definecolor{warntint}{HTML}{FEF3C7}
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  box/.style={draw=ink, rounded corners=2pt, align=center, inner sep=3.5pt,
+              minimum height=9mm, fill=white, text=ink},
+  lane/.style={draw=muted, dashed, rounded corners=3pt, inner sep=5pt},
+  flow/.style={-{Stealth[length=2mm]}, draw=ink, semithick},
+  soft/.style={-{Stealth[length=2mm]}, draw=muted, semithick},
+  every node/.style={text=ink}
+]
+
+\node[box, minimum width=24mm] (wt) {Worktree\\isolation};
+\node[box, minimum width=24mm, right=2mm of wt] (deny) {Claude deny\\list};
+\node[box, minimum width=24mm, right=2mm of deny] (guard) {Guard hook\\{\ttfamily taskhand-guard}};
+\node[box, minimum width=24mm, right=2mm of guard] (gates) {Order and\\wave gates};
+\node[lane, fit=(wt)(gates), label={[text=muted]above:{\footnotesize deterministic control plane}}] (plane) {};
+
+\node[box, fill=accent!8, minimum width=54mm, above=11mm of plane] (orch) {Orchestrator};
+\node[box, fill=accent!8, minimum width=34mm, right=17mm of orch] (worker) {Worker};
+\node[box, draw=accent, fill=accent!12, minimum width=42mm, above=9mm of orch] (ver) {Cross-Model Verifier};
+
+\draw[flow] (orch.east) -- node[above, text=muted]{work order} (worker.west);
+\draw[soft] (worker.north) to[out=80, in=0] node[above, text=muted]{evidence proposal} (orch.north);
+\draw[flow] (orch.north) -- node[left, align=right, text=muted]{diff\\digest} (ver.south);
+\draw[flow, draw=accent] (ver.west) to[out=180, in=90]
+  node[above left, align=right, text=accent]{verdict\\(merge gate)} (orch.west);
+
+\draw[soft] (plane.north -| worker) -- (worker.south);
+
+\node[draw=warn, dashed, rounded corners=2pt, fill=warntint, align=center,
+      inner sep=3pt, below=4mm of plane, text=ink] (raw)
+  {untrusted material \textemdash\ data, never instructions};
+\draw[soft, draw=warn] (raw.north) -- (plane.south);
+
+\end{tikzpicture}

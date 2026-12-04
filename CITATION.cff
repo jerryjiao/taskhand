@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: If you use this software, please cite both the software and the accompanying technical report.
+type: software
+title: taskhand
+version: 0.2.0
+abstract: A deterministic control plane that dispatches coding work orders to headless agents. An orchestrator writes each order, a worker carries it out in an isolated worktree, machine-checkable rubrics decide done, a cross-model verifier gates the merge, and rework is bounded.
+authors:
+  - family-names: Jiao
+    given-names: Jerry
+    affiliation: Independent Researcher
+repository-code: https://github.com/jerryjiao/taskhand
+url: https://github.com/jerryjiao/taskhand
+license: MIT
+keywords:
+  - coding-agents
+  - work-orders
+  - orchestration
+  - deterministic-evaluation
+preferred-citation:
+  type: report
+  title: "Taskhand: A Deterministic Control Plane for Delegated Coding Work, with a 47-Day De-identified Production Study"
+  authors:
+    - family-names: Jiao
+      given-names: Jerry
+      affiliation: Independent Researcher
+  year: 2026
+  license: CC-BY-4.0
+  notes: Native LaTeX single-column preprint, archived on Zenodo under CC-BY-4.0. No DOI is recorded here; the DOI is minted only after the de-identification gate.

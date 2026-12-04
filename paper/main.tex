@@ -1,0 +1,1211 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{fancyhdr}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,fit,positioning}
+\usepackage{xfp}
+\definecolor{linkblue}{HTML}{2563EB}
+\usepackage[colorlinks=true,linkcolor=linkblue,citecolor=linkblue,urlcolor=linkblue,pdfauthor={Jerry Jiao},pdfkeywords={coding agents, work orders, orchestration, deterministic evaluation}]{hyperref}
+
+\input{generated-stats.tex}
+
+\pgfkeys{/pgf/number format/.cd,fixed,fixed zerofill=false}
+
+\ExplSyntaxOn
+\NewDocumentCommand{\FormatNumber}{O{}m}
+  {\tl_set:Nx\l_tmpa_tl{\fp_eval:n{#2}}\pgfmathprintnumber[#1]{\l_tmpa_tl}}
+\ExplSyntaxOff
+\DeclareRobustCommand{\Percent}[1]{\FormatNumber[precision=2]{100*(#1)}}
+\DeclareRobustCommand{\Decimal}[1]{\FormatNumber[precision=1,fixed zerofill=true]{#1}}
+\DeclareRobustCommand{\DecimalTwo}[1]{\FormatNumber[precision=2,fixed zerofill=true]{#1}}
+\DeclareRobustCommand{\Integer}[1]{\FormatNumber[precision=0,1000 sep={\mbox{,}}]{#1}}
+\DeclareRobustCommand{\WithRate}[2]{#1{} (\Percent{#2})}
+\newcommand{\WindowDays}{\texorpdfstring{\FormatNumber[precision=0]{\ThSpanDays}}{\fpeval{round(\ThSpanDays,0)}}}
+\newcommand{\figinput}[1]{{\endlinechar=-1 \input{#1}}}
+\newcommand{\keywords}[1]{\par\vspace{6pt}\noindent\textbf{Keywords:} #1\par}
+\newcommand{\PaperTitle}[1]{Taskhand: A Deterministic Control Plane for Delegated Coding Work,#1with a \WindowDays-Day De-identified Production Study}
+\newcommand{\PaperTitleDisplay}{Taskhand: A Deterministic Control Plane for Delegated Coding\\
+Work, with a \WindowDays-Day De-identified Production Study}
+\hypersetup{pdftitle={\PaperTitle{ }}}
+\newcolumntype{R}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\ddash}{-{}-}
+\newcommand{\sq}{\textquotesingle}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Taskhand: A Deterministic Control Plane for Delegated Coding Work}
+\fancyhead[R]{\small Preprint, December 2026}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\begin{document}
+
+\title{\PaperTitleDisplay}
+\author{Jerry Jiao\\
+Independent Researcher\\[4pt]
+\small Preprint. Text licensed under CC-BY-4.0; code under MIT.\\
+\small Source and de-identified data: \url{https://github.com/jerryjiao/taskhand}}
+\date{December 3, 2026}
+
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+A coding agent that runs headless holds a shell, a repository, and credentials, and nobody watches what it does with them.
+Two things then escape checking: which actions the agent may take, and whether its report of success is true.
+This paper presents taskhand, a control plane for delegating coding work to such agents, and three kinds of evidence about it.
+The plane places four deterministic layers in front of the model---worktree isolation, a tool deny list, a guard that judges every segment of a compound shell command, and static gates on work orders and wave plans---paired with an execution harness that isolates configuration, injects anti-recursion role contracts, frames untrusted diffs under byte caps, and supports resumable sessions with channel failover.
+A worker's evidence lines are proposals. Acceptance is a command that the orchestrator re-runs, and a verifier on a different model gates the merge through a deterministic state machine with bounded rework.
+The first evidence is a de-identified trace of \WindowDays{} days of use by one operator: \ThEventsTotal{} events, \ThDispatchEvents{} dispatches over \ThDispatchProjects{} projects on \ThDispatchActiveDays{} active days, and \ThWaveCount{} waves.
+Overlapping dispatches compressed \DecimalTwo{\ThParallelIntervalSumMs/3600000}\,h of cumulative worker execution into \DecimalTwo{\ThParallelIntervalUnionMs/3600000}\,h of wall-clock time (\DecimalTwo{\ThParallelIntervalOverallSpeedup}$\times$ overall and \DecimalTwo{\ThParallelIntervalClusterSpeedup}$\times$ across \ThParallelIntervalOverlapClusters{} concurrent clusters, saving \DecimalTwo{\ThParallelIntervalSavedMs/3600000}\,h).
+Routing \ThCostPrimaryDispatches{} of \ThDispatchEvents{} dispatches (\Percent{\ThCostPrimaryDispatches/\ThDispatchEvents}\%) and \Percent{\ThCostPrimaryTotalTokens/\ThDispatchTokensTotal}\% of worker tokens onto a primary worker tier shifts bulk execution off the orchestrator model, lowering monetary spend rather than total tokens whenever token expansion remains below the tier price ratio.
+Of \ThOutcomeTaskDispatchedTasks{} dispatched tasks, \ThOutcomeTaskFirstPassTasks{} (\Percent{\ThOutcomeTaskFirstPassTasks/\ThOutcomeTaskDispatchedTasks}\%) were never sent back, and \ThOutcomeWaveReworkedMerged{} of the \ThOutcomeWaveReworkedWaves{} waves that went through rework were merged.
+The second is a benchmark that makes no model calls.
+The guard blocks \Percent{\ThGuardTaskhandCuratedBlockRate}\% of \ThGuardCasesCuratedHarmful{} curated harmful commands, against \Percent{\ThGuardCompoundCuratedBlockRate}\% for a compound-command deny modeled on the host's documentation and \Percent{\ThGuardPrefixCuratedBlockRate}\% for whole-string prefix matching, with \ThGuardTaskhandFalsePositives{} false positives on \ThGuardCasesBenign{} benign commands.
+The same benchmark bounds the claim: the guard stops none of \ThGuardCasesKnownHeldout{} known bypasses and \ThGuardIndepTaskhandBlocked{} of \ThGuardIndepHarmfulCases{} adversarial commands written by a different model, and the order and wave gates decide \ThGateCorrect{} of \ThGateCases{} curated cases correctly but block \ThGateIndepBlocked{} of \ThGateIndepCases{} such adversarial probes.
+The third is a ledger of building this paper with the plane.
+With every acceptance command passing, \ThSelfHostVerifierRuns{} cross-model reviews still found \ThSelfHostTotalFindings{} defects, and bounded rework cleared \ThSelfHostResolvedByRework{} of them (\Percent{\ThSelfHostResolvedByRework/\ThSelfHostTotalFindings}\%) within two rounds.
+The deterministic layers keep delegation checkable. They do not make it safe, and we state the limits beside the claims.
+\end{abstract}
+
+\keywords{coding agents; work orders; orchestration; deterministic evaluation; bounded rework}
+
+\section{Introduction}\label{sec:intro}
+
+Large language models now write and repair code inside agent loops.
+SWE-bench showed that models, and the agents built on them, resolve only a small share of real issues from popular repositories~\cite{jimenez2024swebench}.
+Later systems raised that share by redesigning the interface between the agent and the computer~\cite{yang2024sweagent} and by searching program structure~\cite{zhang2024autocoderover}, and a fixed localize--repair--validate pipeline that uses no autonomous agent resolved a comparable share at a fraction of the cost~\cite{xia2024agentless}.
+Platforms make such loops reusable, from general agent platforms with sandboxed execution~\cite{wang2025openhands,wang2025openhands_sdk} to teams of agents that divide a project into roles~\cite{hong2024metagpt,qian2024chatdev}.
+In daily use the loop is often headless.
+An operator hands a session a repository, a shell, and credentials; asks for a change; and reads a report when the session returns.
+Two things then escape checking.
+
+The first is permission.
+A headless session acts with the file access and the credentials of the account that started it.
+Hosts let an operator deny tools by command prefix, but a prefix rule sees only the start of a command line.
+The same forbidden fragment later in a compound line passes unchecked.
+
+The second is truth.
+The session reports that the tests pass, and nothing in the loop has to confirm it.
+Both gaps are documented outside this paper.
+A taxonomy of failures in multi-agent LLM systems makes missing or incomplete verification one of its three categories~\cite{cemri2025mast}.
+LLM evaluators recognize and favor their own generations~\cite{panickssery2024selfpref}, which weakens a review performed by the model that wrote the code, even though such evaluators otherwise agree with human judges often enough to be useful~\cite{zheng2023judging}.
+On the permission side, capability systems place enforcement below the model.
+CaMeL has a privileged model write a program, and an interpreter then tracks what untrusted data may influence~\cite{debenedetti2025camel}.
+That design is strong, and it requires the task to run inside that interpreter.
+
+This paper takes a smaller step and asks how far the step reaches.
+taskhand is a control plane for delegating coding work to headless agents.
+Its premise is that delegation stays checkable when the deterministic parts sit in front of the model.
+Four such parts never call a model: worktree isolation, a tool deny list, a command guard that judges every segment of a compound shell command, and static gates on work orders and wave plans.
+A fifth part, the Cross-Model Verifier, is a model review, and its verdict is not deterministic.
+The plane therefore treats that verdict as one labeled edge of a deterministic state machine, which also bounds rework and records every bypass.
+The work order itself is written in iLang v5.0, a format defined elsewhere~\cite{ilang2026spec}; taskhand uses it and this paper does not claim it.
+
+For an operator deciding whether a control plane pays for its ceremony, taskhand targets four practical benefits.
+First, \emph{parallel wall-clock compression}: disjoint worktrees let independent Units run at once, compressing \DecimalTwo{\ThParallelIntervalSumMs/3600000}\,h of cumulative Worker execution into \DecimalTwo{\ThParallelIntervalUnionMs/3600000}\,h of wall-clock time (\DecimalTwo{\ThParallelIntervalOverallSpeedup}$\times$ overall and \DecimalTwo{\ThParallelIntervalClusterSpeedup}$\times$ within concurrent clusters, Section~\ref{sec:benefits}).
+Second, \emph{cost-tier offloading}: moving bulk reading, editing, and test iteration onto a cheaper Worker tier carried \ThCostPrimaryDispatches{} of \ThDispatchEvents{} dispatches and \Percent{\ThCostPrimaryTotalTokens/\ThDispatchTokensTotal}\% of Worker tokens, cutting monetary spend rather than total token volume whenever token expansion stays below the tier price ratio (Section~\ref{sec:benefits}).
+Third, \emph{rework recovery and cross-model defect catching}: bounded rework brought \ThOutcomeWaveReworkedMerged{} of \ThOutcomeWaveReworkedWaves{} rejected Waves to merge in production (Section~\ref{sec:outcomes}), and cross-model reviews caught \ThSelfHostTotalFindings{} defects after every machine Rubric passed while building this paper (Section~\ref{sec:selfhost}).
+Fourth, \emph{executable runtime and prompt-contract guardrails}: environment isolation, anti-recursion role injection, collision-free bounded diff framing, resumable sessions with channel failover, and deterministic pre-dispatch and pre-execution checks bound headless Workers before and after they act (Section~\ref{sec:architecture} and Section~\ref{sec:bench}).
+
+The paper makes five contributions.
+\begin{itemize}
+\item \textbf{A design that separates the deterministic from the model-produced.} Section~\ref{sec:architecture} describes the four deterministic layers, the state machine that holds the verifier's verdict, the execution harness and prompt-contract mechanics (Section~\ref{sec:harness}), and the named switch around each check.
+\item \textbf{Evidence that the plane was used.} Section~\ref{sec:study} reports a de-identified trace of \WindowDays{} days of one operator's use: \ThEventsTotal{} events, \ThDispatchEvents{} dispatches over \ThDispatchProjects{} projects, and \ThWaveCount{} waves, including the idle gaps and the unfinished cleanups.
+\item \textbf{Operational benefits and delivery outcomes.} Section~\ref{sec:outcomes} follows dispatched tasks and Waves to their last logged state (\ThOutcomeTaskFirstPassTasks{} of \ThOutcomeTaskDispatchedTasks{} tasks never sent back; \ThOutcomeWaveReworkedMerged{} of \ThOutcomeWaveReworkedWaves{} reworked Waves merged). Section~\ref{sec:benefits} quantifies parallel wall-clock compression (\DecimalTwo{\ThParallelIntervalOverallSpeedup}$\times$ overall, \DecimalTwo{\ThParallelIntervalClusterSpeedup}$\times$ in overlap clusters) and cost-tier offloading (\Percent{\ThCostPrimaryTotalTokens/\ThDispatchTokensTotal}\% of Worker tokens on the primary Worker tier). Section~\ref{sec:selfhost} reports building this paper through the plane: with every machine Rubric passing, \ThSelfHostVerifierRuns{} cross-model reviews found \ThSelfHostTotalFindings{} defects, \ThSelfHostResolvedByRework{} cleared within two rounds of rework.
+\item \textbf{A benchmark that needs no model call.} Section~\ref{sec:bench} compares the guard with two deny baselines on curated, held-out, and independently authored command sets, and scores the order and wave gates the same way.
+\item \textbf{Limits measured rather than assumed.} The same benchmark shows the guard stopping none of the known bypasses and \Percent{\ThGuardIndepTaskhandBlockRate}\% of the adversarial commands a different model wrote, and the gates blocking \ThGateIndepBlocked{} of \ThGateIndepCases{} such probes. Section~\ref{sec:threats} states what follows for anyone who would deploy such a plane.
+\end{itemize}
+
+\section{Background and Domain Model}\label{sec:background}
+
+\subsection{Headless coding agents}
+A coding agent is a loop.
+A model reads the task and the state of a repository, chooses a tool call, observes the result, and repeats until it reports completion.
+When the loop is interactive, a person approves tool calls.
+When the loop is headless, approval is disabled and the session runs to its end.
+The agent then holds what the account that started it holds: the repository, the shell, stored credentials, and the network.
+taskhand addresses the headless case, where the first question is not how capable the model is but what stops it from doing damage and what confirms that it finished.
+
+\subsection{Vocabulary}
+Four ideas recur: who acts, what is delegated, what counts as done, and what happens when a result is returned.
+Table~\ref{tab:glossary} fixes the words for them.
+We use each term in exactly the sense given and avoid the synonyms that the project glossary lists against it, such as planner or dispatcher for Orchestrator, agent or subagent for Worker, and reviewer or judge for Cross-Model Verifier.
+Two distinctions matter most.
+An Evidence Proposal is a Worker's claim and not an acceptance; acceptance is a separate act by the Orchestrator.
+An Exception is a recorded change made with no Work Order, and it is neither a failed Unit nor a Takeover.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Vocabulary of the domain model. Each definition follows the project glossary.}
+\label{tab:glossary}
+\begin{tabularx}{\textwidth}{@{}R{34mm}Y@{}}
+\toprule
+Term & Definition \\
+\midrule
+Orchestrator & The role accountable for splitting work, for each Work Order, and for acceptance of the result. It is not the author of the change the order describes. \\
+Worker & The headless coding agent bound to a single Work Order. Its only deliverable back to the Orchestrator is an Evidence Proposal. \\
+Cross-Model Verifier & A reviewer on a different model from the Worker. Its verdict is the merge gate for a Wave, and it is a decision rather than advice. \\
+\midrule
+Work Order & The bounded instruction for one piece of delegated work: the objective, the files in scope, the constraints, and the Rubrics that define done. It is written in iLang v5.0. \\
+Unit & One independently dispatchable slice of a Wave, identified by its own role, write scope, and Rubrics. Units of one Wave have disjoint write scopes. \\
+Wave & A parallel group of at most five Units that share one plan and block any Wave that depends on them. A Wave of one Unit exists only when the plan records why the work cannot be split. \\
+\midrule
+Rubric & The done-condition on a Work Order or Unit. At least one Rubric per order is a command a machine can re-run. \\
+Evidence Proposal & A Worker's claim that a Rubric passed, offered to the Orchestrator as a proposal rather than proof. Acceptance is a separate act from the claim. \\
+Bounded Rework & A returned attempt on a rejected Unit. A Unit may have at most two. \\
+Takeover & The state of a Unit whose Bounded Rework is spent, in which the Orchestrator owns the remaining change. It is not a third rework round. \\
+Exception & A recorded change the Orchestrator makes with no Work Order, logged because the order would cost more than the change or because the owner required it. An Exception is neither a failed Unit nor a Takeover. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Work orders in iLang v5.0}
+A Work Order is a text document in iLang v5.0~\cite{ilang2026spec}.
+iLang v5.0 is an external format with its own specification and grammar.
+taskhand neither defines nor extends it.
+It compiles orders from a wave plan, validates each order against the vendored grammar, and refuses an order that fails.
+A document opens and closes with the same marker line and holds the blocks listed in Table~\ref{tab:order}.
+The last two blocks are phrased as instructions to the Worker.
+A Rubric that a machine can run states a command and the exit code it must return.
+The report block asks for one evidence line per Rubric and a final status line, and it fixes the authority of both as a proposal.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Blocks of a Work Order in iLang v5.0. The format is defined by its own specification~\cite{ilang2026spec}. taskhand checks a document against it and does not extend it.}
+\label{tab:order}
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+Block & Content \\
+\midrule
+\texttt{OBJECTIVE} & One sentence of what to make, one sentence of why, and the condition for done. The Worker uses the reason to settle choices the order leaves open. \\
+\texttt{MODULE FILES} & The paths the order may change, at most four. \\
+\texttt{MODULE REQUIRE} & The concrete changes and constraints, at most three, one sentence each. \\
+\texttt{BOUNDARY} & What the Worker must never do, each stated as a prohibition. \\
+\texttt{RUBRIC} & The acceptance checks. At least one is a command with an expected exit code. \\
+\texttt{MODULE REPORT} & How the Worker answers: one evidence line per Rubric, then a status line. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+An order can also carry untrusted material such as log excerpts, web pages, or quoted output.
+That material goes in a delimited block whose header declares that it has no effects, so that the Worker reads it as data.
+Figure~\ref{fig:architecture} places this material below the control plane: it is data, never instructions.
+
+\subsection{Threats in scope}
+Five threats are in scope.
+(a)~A Worker damages the repository or the host by rewriting remote history, deleting refs, reading credential files, publishing packages, or deleting files outside its worktree.
+(b)~Untrusted text in an order is executed as an instruction.
+(c)~A Worker reports done while a Rubric does not hold.
+(d)~A rejected Unit is reworked without end.
+(e)~Two Units of one Wave change the same file.
+Out of scope are the quality of the model's code beyond what Rubrics check, and attacks that never issue a command the guard could judge.
+
+\section{Control Plane Architecture}\label{sec:architecture}
+
+\subsection{Parties and the flow of one Work Order}
+taskhand is a set of Node.js scripts with no package dependencies.
+Figure~\ref{fig:architecture} shows the parties and where the control plane sits among them.
+The \textbf{Orchestrator} splits the work, writes each Work Order, and accepts or returns the result.
+The \textbf{Worker} is a headless coding-agent session bound to one Work Order.
+The \textbf{Cross-Model Verifier} is a reviewer on a different model, and its verdict is the merge gate for a Wave.
+
+For a single order, the Orchestrator creates a worktree and a branch, writes the order, and dispatches it.
+The dispatch command first runs the order gate.
+It then starts the Worker session in that worktree with a clean environment, an isolated configuration directory, a system prompt that names the session as the Worker, a ceiling on output, the tool deny list, and the guard hook.
+The Worker edits and commits in its worktree and does not push.
+Its report ends with one evidence line per Rubric and a status line, and both are proposals.
+The Orchestrator accepts only after re-running the Rubric commands and reading the diff.
+A failed Rubric leads to a rework order in the same session, and two failed rework rounds lead to Takeover.
+When the result is accepted, the Orchestrator merges and logs a publish.
+
+For larger work, the Orchestrator writes a wave plan: one declarative file of Waves, each with up to five Units.
+A Unit has a role card, a write scope, and Rubrics.
+The plan then moves through the lifecycle of Figure~\ref{fig:state-machine}, one command per step.
+
+\begin{figure}[t]
+\centering
+\figinput{figures/fig-architecture.tex}\par
+\caption{The control plane. The lane at the bottom of the diagram holds the four deterministic layers, and no model call enters it. The Orchestrator sends a Work Order to the Worker and receives an Evidence Proposal. It passes a bounded diff digest to the Cross-Model Verifier, whose verdict is the merge gate. Untrusted material reaches the plane as data and never as instructions.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{The four deterministic layers}
+Each layer of the control plane is ordinary code that maps an input to a decision.
+The same input therefore always draws the same decision, and the decision can be re-run.
+None of the layers calls a model.
+
+\paragraph{Worktree isolation}
+Every order runs in its own git worktree on its own branch.
+The Worker cannot modify the operator's checkout through git, and Units of one Wave cannot see each other's uncommitted edits.
+Isolation confines the repository.
+It does not confine the shell: the Worker's process keeps the file access of the account that started it.
+
+\paragraph{Tool deny list}
+The host is started with a list of denied tools.
+The list names force push, branch deletion, the keychain command of the host system, and reads or writes of \texttt{.env} files, each by command prefix.
+A prefix rule sees only the first characters of the command string.
+
+\paragraph{Command guard}
+The guard is a hook that judges each shell command before it runs.
+It splits the whole command into segments at list, AND-OR, pipe, and newline operators.
+It descends into command substitutions and into the quoted bodies of shell runners such as \texttt{bash -c} and \texttt{eval}.
+It skips heredoc bodies, strips wrapper prefixes such as \texttt{sudo}, \texttt{env}, \texttt{timeout}, and \texttt{xargs}, and tracks changes of directory.
+It then judges each remaining segment by whole words.
+It refuses force pushes, including \texttt{+ref} refspecs and bundled short flags; the deletion of remote or local refs; access to \texttt{.env} files other than examples and templates; keychain access; package publishing; and recursive deletion whose target lies outside the worktree.
+Other quoted text is data, so a commit message that mentions a forbidden command is not blocked.
+The hook exits with permission when it cannot read or parse its own input, because a hook that failed closed would stop every Worker.
+
+\paragraph{Order and wave gates}
+Before a model runs, static gates refuse malformed input.
+The order gate requires every block of an iLang order, at most three requirements, at most four files, at least one machine-checkable Rubric, no sequential-step wording in the objective or requirements, and a document that passes the grammar validator.
+The wave gates require disjoint write scopes among the Units of one Wave, at most five Units per Wave, a recorded reason for a Wave of one Unit, sharding of read-only Units that carry three or more dimensions, and an acyclic dependency graph.
+At integration, a preflight applies the same kind of check to the result.
+It refuses a dirty worktree, an empty diff, a write outside the declared scope, and a failing machine Rubric.
+
+\subsection{The verifier gate and the Wave state machine}\label{sec:verifier-gate}
+The Cross-Model Verifier is the one part of the plane that asks a model for a decision, and its verdict is not deterministic.
+Figure~\ref{fig:state-machine} shows how the plane holds it.
+Every state and every transition of a Wave is code.
+A Wave reaches \texttt{verify} only when its Units are dispatched, and the verifier is consulted only after the preflight passes for every Unit.
+The Orchestrator then compiles a read-only review order that carries a bounded diff digest of the Units' commits, dispatches it to the verifier model, and records the verdict.
+The verdict must be a single line, accepted or rejected.
+Conflicting or missing lines are recorded as invalid, and a failed dispatch of the review order is recorded as failed.
+An accepted verdict moves the Wave on to \texttt{integrate}; a rejected one moves it to \texttt{rework\_needed}.
+
+The verifier labels one edge and does not decide alone.
+\texttt{integrate} re-runs the preflight, and it refuses to merge when no accepted verdict exists (\texttt{verify\_required}) or when the verdict reviewed a commit other than the one about to merge (\texttt{verify\_stale}).
+A rejection starts Bounded Rework.
+The fix items become one rework order per Unit, the rejected commit becomes the base, and at most two rounds are dispatched.
+When two rework rounds are exhausted, a further rejection ends in Takeover, in which the Orchestrator owns the remaining change.
+\texttt{rework\_needed} also has a deterministic incoming edge: a Unit that fails the preflight returns there without a model being asked.
+
+Two details keep the machine usable in daily work.
+A Wave whose worktrees or branches cannot be removed after the merge parks at \texttt{cleanup\_pending}, and the next integration run resumes the cleanup, so a half-finished cleanup is a state and not a lost step.
+Every bypass is a named switch that is recorded in the state or the log: \texttt{\ddash skip-check} at the order gate, \texttt{\ddash skip-verify} at the verifier gate, and \texttt{\ddash force} at the upstream-integrated check.
+
+The verifier is configured to run on a different model.
+Role cards and two environment variables name the Worker model and the verifier model, and no code checks that the two differ.
+Section~\ref{sec:threats} returns to this point.
+
+\begin{figure}[t]
+\centering
+\figinput{figures/fig-state-machine.tex}\par
+\caption{Wave state machine. Every state and transition is code and is deterministic. The verifier's verdict labels one edge: accepted leads to \texttt{integrate} and rejected leads to \texttt{rework\_needed}. When two rework rounds are exhausted, a further rejection ends in takeover. \texttt{integrate} parks at \texttt{cleanup\_pending} while worktrees remain.}
+\label{fig:state-machine}
+\end{figure}
+
+\subsection{Execution harness and prompt-contract engineering}\label{sec:harness}
+Beyond the four deterministic layers, the scripts that launch Workers and compile orders enforce four runtime and prompt-contract controls.
+
+\paragraph{Isolated configuration directory and environment stripping}
+Rather than inheriting the parent process environment, \texttt{scripts/taskhand.mjs} builds each Worker's environment from a narrow allowlist of seven shell variables (\texttt{PATH}, \texttt{HOME}, \texttt{USER}, \texttt{LANG}, \texttt{SHELL}, \texttt{TMPDIR}, and \texttt{TERM}, plus optional host-loop variables when present).
+Parent \texttt{ANTHROPIC\_*}, \texttt{CLAUDE\_CODE\_*}, and \texttt{CLAUDECODE} variables are never forwarded, so the Orchestrator's active session cannot cross-wire a Worker's model, endpoint, or state.
+Each Worker receives an isolated \texttt{CLAUDE\_CONFIG\_DIR} created with mode \texttt{0700} under the taskhand home directory, pinned model slots across default and subagent roles, an output ceiling of \texttt{64000} tokens via \texttt{CLAUDE\_CODE\_MAX\_OUTPUT\_TOKENS} to avoid truncating large file writes, disabled telemetry and nonessential traffic, and key redaction on logged outputs and errors.
+
+\paragraph{Anti-recursion role injection and four role cards}
+In repositories whose \texttt{CLAUDE.md} or \texttt{AGENTS.md} instructs the Orchestrator to delegate by default, a headless Worker can read the same file and attempt to dispatch again.
+The harness therefore passes \texttt{\ddash append-system-prompt} with a fixed Worker directive declaring that the session is the executor in the current directory and prohibiting further dispatches, worktree creation, or subagent spawning while keeping project style and security rules active.
+At the Wave level, four canonical role cards in \texttt{roles/}---\texttt{scout}, \texttt{builder}, \texttt{verifier}, and \texttt{releaser}, with aliases such as \texttt{research}, \texttt{implementation}, \texttt{review}, and \texttt{release} normalized onto them---supply structured boundary and report clauses.
+Those clauses encode read-only constraints, path-and-line citations, explicit ``not measured'' reporting, standalone verdict lines, and local-only commits, and the Wave compiler injects them into each compiled Work Order.
+
+\paragraph{Static anti-bloat contracts and bounded diff digests}
+Before a Worker starts, the order gate (\texttt{scripts/order-check.mjs}) enforces static anti-bloat limits: matching iLang v5.0 header and footer lines, six required blocks, a \texttt{DONE\_WHEN:} line, at most three requirements, at most four files, at least one machine-checkable \texttt{::RUBRIC}, no sequential-step phrasing outside quoted or parenthesized mentions, and strict grammar validation.
+During Wave review, \texttt{scripts/taskhand-verify.mjs} packs commit diffs under three explicit budgets: at most \texttt{64 KiB} per Unit, at most \texttt{80 KiB} across a Wave, and at most \texttt{100k} characters for the compiled review order, trimming the longest diff segments first on overflow.
+Every diff payload is framed inside an iLang \texttt{::UNTRUSTED} block (\texttt{effects:none}) whose delimiter starts from a fixed sentinel and appends an incrementing numeric suffix whenever the diff text itself contains the candidate string, preventing delimiter collisions from untrusted repository content.
+The compiled review order also embeds a deterministic \texttt{git cat-file -e} anchor Rubric over the base and Unit commits.
+
+\paragraph{Pre-allocated resumable sessions and multi-channel rate-limit failover}
+Before spawning a fresh Worker, \texttt{scripts/taskhand.mjs} pre-allocates a UUID and passes it via \texttt{\ddash session-id}.
+Even when a Worker fails or times out without emitting structured JSON, the Orchestrator retains that identifier and can continue the same session with \texttt{\ddash resume} during rework while keeping the session pinned to its original engine; \ThDispatchResumed{} dispatches in the trace resumed an earlier session (Table~\ref{tab:dispatch}).
+Under automatic routing, dispatch orders available channels---a reachable local gateway first, then an alternate keychain credential, then the primary credential, falling back to the legacy engine only on non-rate-limit, non-timeout failures---and tests rate-limit errors (\texttt{429}, \texttt{1308}, or provider quota messages) and gateway unreachability (\texttt{502}/\texttt{503}/\texttt{504} or connection failures) only on failed attempts so normal output text cannot trigger spurious switches.
+Timeouts fail outright without switching channels, and a pinned model flag disables failover so the model never changes silently; \ThDispatchRateLimited{} dispatches in the trace met a rate limit on their first route.
+
+These four mechanisms are deterministic engineering controls described from the implementation.
+This study performs no ablation isolating any individual prompt directive, role-card clause, or size cap, and we make no general claim about prompt-engineering effectiveness beyond what the trace counts and deterministic benchmarks measure (Section~\ref{sec:threats}).
+
+\subsection{Invariants and their escape hatches}
+Table~\ref{tab:invariants} lists what the deterministic checks maintain and, for each, the named way around it.
+The right column is the honest part of the design.
+Three checks have no switch inside taskhand.
+Four have one, and Section~\ref{sec:study} counts how often the trace shows two of them in use.
+
+\begin{table}[htbp]
+\centering\small
+\caption{The deterministic checks, the invariant each maintains, and the named way around it. No check calls a model.}
+\label{tab:invariants}
+\begin{tabularx}{\textwidth}{@{}R{36mm}YR{46mm}@{}}
+\toprule
+Check & Invariant it maintains & Way around it \\
+\midrule
+Worktree isolation & A Worker's edits land in its own worktree and on its own branch. The operator's checkout is not modified. & None in taskhand. The Worker's shell still reaches what the account reaches. \\
+Tool deny list & The host refuses the tools named in the list, by command prefix. & A compound command that hides the prefix. The next two checks exist to catch it. \\
+Command guard & A shell segment that force-pushes, deletes refs, touches \texttt{.env}, reaches the keychain, publishes a package, or deletes recursively outside the worktree is refused before it runs. & Syntactic evasion (Section~\ref{sec:bench-guard}). The hook allows a command when it cannot parse its own input. \\
+Order gate & A Work Order has every block, at most three requirements, at most four files, at least one machine-checkable Rubric, and no sequential-step wording. & \texttt{\ddash skip-check} on the single-order entry point. \\
+Wave plan gates & Units of one Wave write disjoint paths, a Wave has at most five Units, a single-Unit Wave states a reason, and dependencies have no cycle. & \texttt{\ddash force} dispatches a Wave whose upstream Waves are not integrated. \\
+Integration preflight & No Unit merges with a dirty worktree, an empty diff, a write outside its declared scope, or a failing machine Rubric. & A Rubric marked as human judgment is not re-run. \\
+Verifier gate & No Wave merges without an accepted verdict, and none on a verdict that reviewed an older commit. & \texttt{\ddash skip-verify}. \\
+Bounded Rework & A rejected Unit is reworked at most twice. After that only Takeover remains. & The Orchestrator can write a new Work Order. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Empirical Production Study}\label{sec:study}
+
+\subsection{Source and de-identification}
+The trace comes from the operator's own use of taskhand before the project was open-sourced.
+It is evidence that the plane was used for real work and not a script written for a benchmark.
+It is not evidence about any other team.
+
+An export script de-identifies the trace before anything is cited.
+It replaces each repository path with an ordinal label, each task and Unit identifier with a hash, and each plan and Wave identifier with an ordinal or a hash.
+It truncates timestamps to the hour.
+It maps worker engines, credential routes, and model names onto small public vocabularies: a model becomes a family name such as GLM or DeepSeek, a routing group over several worker models, or \emph{other}.
+It rejects the whole export if any record still contains a private term or an absolute path.
+The export stops at a fixed cutoff, on December 2, 2026, and leaves out the plans that produced this paper.
+Section~\ref{sec:selfhost} reports those plans from a separate ledger.
+The released records are the de-identified event lists, the summary, and the scripts that derive one from the other, so a reader can rebuild the summary from the records and compare it with the committed file.
+
+An event is one line of the operator's log, of one of six kinds.
+A \emph{dispatch} sends a Work Order to a Worker.
+A \emph{rework} returns a rejected Unit to a Worker, and a \emph{takeover} records that the Orchestrator took the Unit over.
+An \emph{exception} records a change made with no Work Order.
+A \emph{publish} records an accepted change released, and a \emph{rollback} a change withdrawn; \ThEventRollback{} of the latter occurred.
+An active day is a calendar day, in UTC, with at least one event.
+The first event falls on October 16, 2026, and the window spans \ThSpanDays{} days.
+
+\subsection{Activity over the window}
+Table~\ref{tab:events} and the left panel of Figure~\ref{fig:telemetry} give the composition of the log.
+It holds \ThEventsTotal{} events on \ThActiveDays{} active days, \Percent{\ThActiveDays/\ThSpanDays}\% of the days in the window.
+Dispatches dominate with \ThEventDispatch{} events, \Percent{\ThEventDispatch/\ThEventsTotal}\%, on \ThKindDispatchActiveDays{} days.
+They pause for \ThDispatchLongestIdleGapDays{} consecutive days at the longest, which is why a dispatch span of \ThDispatchSpanDays{} days holds only \ThDispatchActiveDays{} active days.
+
+Exceptions come second.
+There are \ThEventException{} of them, \Percent{\ThEventException/\ThEventsTotal}\% of all events, on \ThKindExceptionActiveDays{} days, which is more days than any other kind.
+The recorded bypass is used heavily.
+For one operator, a Work Order often costs more than the change it would describe.
+The plane's contribution here is that such changes are counted; it does not prevent them.
+Rework accounts for \ThEventRework{} events on \ThKindReworkActiveDays{} days and publishes for \ThEventPublish{} on \ThKindPublishActiveDays{} days.
+Takeovers are fewer: \ThEventTakeover{} on \ThKindTakeoverActiveDays{} days, \Percent{\ThEventTakeover/\ThEventRework}\% as many as rework events.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Logged events in the window by kind. An active day is a calendar day with at least one event of that kind. The span is the time from the first to the last event of that kind.}
+\label{tab:events}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Event kind & Events & Share (\%) & Active days & Span (days) \\
+\midrule
+Dispatch & \ThEventDispatch & \Decimal{100*\ThEventDispatch/\ThEventsTotal} & \ThKindDispatchActiveDays & \DecimalTwo{\ThKindDispatchSpanDays} \\
+Exception & \ThEventException & \Decimal{100*\ThEventException/\ThEventsTotal} & \ThKindExceptionActiveDays & \DecimalTwo{\ThKindExceptionSpanDays} \\
+Publish & \ThEventPublish & \Decimal{100*\ThEventPublish/\ThEventsTotal} & \ThKindPublishActiveDays & \DecimalTwo{\ThKindPublishSpanDays} \\
+Rework & \ThEventRework & \Decimal{100*\ThEventRework/\ThEventsTotal} & \ThKindReworkActiveDays & \DecimalTwo{\ThKindReworkSpanDays} \\
+Takeover & \ThEventTakeover & \Decimal{100*\ThEventTakeover/\ThEventsTotal} & \ThKindTakeoverActiveDays & \DecimalTwo{\ThKindTakeoverSpanDays} \\
+\midrule
+All events & \ThEventsTotal & \Decimal{100} & \ThActiveDays & \DecimalTwo{\ThSpanDays} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\figinput{figures/fig-telemetry.tex}\par
+\caption{Production use in the de-identified trace. Left: the \ThEventsTotal{} logged events by kind. Right: the \ThWaveCount{} recorded Waves by the number of Units dispatched in parallel, with Wave status and verifier records at the cutoff.}
+\label{fig:telemetry}
+\end{figure}
+
+\subsection{Dispatches}
+Table~\ref{tab:dispatch} summarizes the \ThDispatchEvents{} dispatches.
+They went to \ThDispatchProjects{} projects and carried \ThDispatchTasks{} distinct task labels.
+\ThDispatchOk{} returned normally and \ThDispatchFailed{} failed, \Percent{\ThDispatchOk/\ThDispatchEvents}\% against \Percent{\ThDispatchFailed/\ThDispatchEvents}\%.
+A normal return is a transport outcome: the Worker session ended without an error.
+It says nothing about whether the result was accepted.
+\ThDispatchTimedOut{} of the failures were timeouts.
+\ThDispatchRateLimited{} dispatches met a rate limit on their first credential route, and \ThDispatchResumed{} continued an earlier session instead of starting a new one.
+
+\ThDispatchSkipCheck{} dispatches, \Percent{\ThDispatchSkipCheck/\ThDispatchEvents}\%, were sent with \texttt{\ddash skip-check}, the switch that bypasses the order gate at the single-order entry point.
+The order gate therefore constrains the wave path by construction, because the wave tool compiles its orders from the plan and refuses a plan that fails validation, and it constrains the single-order path only by default.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Dispatches in the trace. The outcomes below the second rule are not exclusive: a dispatch can be a resumed session and also meet a rate limit.}
+\label{tab:dispatch}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Measure & Value \\
+\midrule
+Dispatch events & \ThDispatchEvents \\
+Projects & \ThDispatchProjects \\
+Distinct task labels & \ThDispatchTasks \\
+Active days & \ThDispatchActiveDays \\
+Span (days) & \ThDispatchSpanDays \\
+Longest idle gap (days) & \ThDispatchLongestIdleGapDays \\
+\midrule
+Returned normally & \ThDispatchOk \\
+Failed & \ThDispatchFailed \\
+\quad of which timed out & \ThDispatchTimedOut \\
+Met a rate limit & \ThDispatchRateLimited \\
+Resumed an earlier session & \ThDispatchResumed \\
+Sent with \texttt{\ddash skip-check} & \ThDispatchSkipCheck \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:tokens} gives duration and token use, and Table~\ref{tab:bands} the spread of durations.
+The median dispatch ran for \Decimal{\ThDispatchDurationMsPFifty/60000} minutes, the $p_{90}$ for \Decimal{\ThDispatchDurationMsPNinety/60000}, and the $p_{95}$ for \Decimal{\ThDispatchDurationMsPNinetyFive/60000}.
+The shortest ended in \Decimal{\ThDispatchDurationMsMin/1000} seconds and the longest took \Decimal{\ThDispatchDurationMsMax/60000} minutes.
+\ThDispatchDurationAtLeastThirtyMinutes{} dispatches ran for at least thirty minutes.
+Taken together the dispatches occupied \Decimal{\ThDispatchDurationMsTotal/3600000} hours of Worker time, not all of it in series.
+Usage was recorded for \ThDispatchTokensN{} dispatches.
+They consumed \Decimal{\ThDispatchTokensTotal/1000000} million tokens, a median of \Decimal{\ThDispatchTokensPFifty/1000} thousand per dispatch and a $p_{95}$ of \Decimal{\ThDispatchTokensPNinetyFive/1000000} million.
+Input made up \Percent{\ThDispatchInputTokensTotal/\ThDispatchTokensTotal}\% of all tokens, and the median dispatch wrote \Integer{\ThDispatchOutputTokensPFifty} output tokens.
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\caption{Token use and wall-clock time per dispatch. Percentiles follow the nearest-rank convention. The last row is in seconds.}
+\label{tab:tokens}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Measure & $n$ & Total & Min & $p_{50}$ & $p_{90}$ & $p_{95}$ & Max \\
+\midrule
+Input tokens & \ThDispatchInputTokensN & \Integer{\ThDispatchInputTokensTotal} & \Integer{\ThDispatchInputTokensMin} & \Integer{\ThDispatchInputTokensPFifty} & \Integer{\ThDispatchInputTokensPNinety} & \Integer{\ThDispatchInputTokensPNinetyFive} & \Integer{\ThDispatchInputTokensMax} \\
+Output tokens & \ThDispatchOutputTokensN & \Integer{\ThDispatchOutputTokensTotal} & \Integer{\ThDispatchOutputTokensMin} & \Integer{\ThDispatchOutputTokensPFifty} & \Integer{\ThDispatchOutputTokensPNinety} & \Integer{\ThDispatchOutputTokensPNinetyFive} & \Integer{\ThDispatchOutputTokensMax} \\
+All tokens & \ThDispatchTokensN & \Integer{\ThDispatchTokensTotal} & \Integer{\ThDispatchTokensMin} & \Integer{\ThDispatchTokensPFifty} & \Integer{\ThDispatchTokensPNinety} & \Integer{\ThDispatchTokensPNinetyFive} & \Integer{\ThDispatchTokensMax} \\
+Wall-clock seconds & \ThDispatchDurationMsN & \Integer{\ThDispatchDurationMsTotal/1000} & \Integer{\ThDispatchDurationMsMin/1000} & \Integer{\ThDispatchDurationMsPFifty/1000} & \Integer{\ThDispatchDurationMsPNinety/1000} & \Integer{\ThDispatchDurationMsPNinetyFive/1000} & \Integer{\ThDispatchDurationMsMax/1000} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Dispatches by wall-clock time.}
+\label{tab:bands}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Duration & Dispatches \\
+\midrule
+Under one minute & \ThDispatchDurationUnderOneMinute \\
+One to five minutes & \ThDispatchDurationOneToFiveMinutes \\
+Five to fifteen minutes & \ThDispatchDurationFiveToFifteenMinutes \\
+Fifteen to thirty minutes & \ThDispatchDurationFifteenToThirtyMinutes \\
+Thirty minutes or more & \ThDispatchDurationAtLeastThirtyMinutes \\
+\midrule
+All dispatches & \ThDispatchDurationMsN \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{A changing fleet}
+The plane did not run on one configuration.
+Table~\ref{tab:routing} splits the dispatches by credential route, Worker engine, and model family.
+\ThDispatchChannelGateway{} went through a local gateway, \ThDispatchChannelPrimaryKey{} through the primary credential, \ThDispatchChannelAltKey{} through an alternate credential, and \ThDispatchChannelUnknown{} have no recorded route.
+\ThDispatchEngineClaudeCli{} ran on the current Worker engine and \ThDispatchEngineLegacyEngine{} on the engine it replaced, while \ThDispatchEngineUnknown{} carry no engine label.
+The most common model entry is a routing group over several Worker models (\ThDispatchModelWorkerPool{}), followed by one named family (\ThDispatchModelGlm{}).
+The rest are spread over \ThDispatchModelOther{} dispatches of unlisted families, \ThDispatchModelDeepseek{} of DeepSeek, \ThDispatchModelGrok{} of Grok, \ThDispatchModelKimi{} of Kimi, and \ThDispatchModelQwen{} of Qwen.
+Section~\ref{sec:threats} explains why this heterogeneity limits what the counts can say.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Three independent breakdowns of the dispatches, shown side by side: credential route, Worker engine, and model family. Rows pair unrelated entries only to save space.}
+\label{tab:routing}
+\begin{tabular}{@{}lrlrlr@{}}
+\toprule
+Credential route & Dispatches & Worker engine & Dispatches & Model family & Dispatches \\
+\midrule
+Gateway & \ThDispatchChannelGateway & Current & \ThDispatchEngineClaudeCli & Routing group & \ThDispatchModelWorkerPool \\
+Primary credential & \ThDispatchChannelPrimaryKey & Legacy & \ThDispatchEngineLegacyEngine & GLM & \ThDispatchModelGlm \\
+Alternate credential & \ThDispatchChannelAltKey & Not recorded & \ThDispatchEngineUnknown & Other & \ThDispatchModelOther \\
+Not recorded & \ThDispatchChannelUnknown & & & DeepSeek & \ThDispatchModelDeepseek \\
+ & & & & Grok & \ThDispatchModelGrok \\
+ & & & & Kimi & \ThDispatchModelKimi \\
+ & & & & Qwen & \ThDispatchModelQwen \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Waves}
+Wave records begin late in the window.
+They cover \ThWaveActiveDays{} active days, a span of \ThWaveSpanDays{} days at its end, and they hold \ThWaveCount{} Waves from \ThWavePlans{} plans in \ThWaveProjects{} projects.
+The Wave counts therefore describe the last days of the window and not the whole period.
+Table~\ref{tab:waves} and the right panel of Figure~\ref{fig:telemetry} give their shape.
+
+Most Waves carried few Units.
+\ThWaveConcurrencyOne{} had one Unit and \ThWaveConcurrencyZero{} recorded none, while \Integer{\ThWaveConcurrencyTwo+\ThWaveConcurrencyThree+\ThWaveConcurrencyFour+\ThWaveConcurrencyFive} had between two and five.
+A single-Unit Wave is permitted only with a recorded reason, so more than a third of the Waves invoked that exemption.
+
+At the cutoff, \ThWaveStatusIntegrated{} Waves were \texttt{integrated} and \ThWaveStatusCleanupPending{} stood at \texttt{cleanup\_pending}: merged, but with worktrees or branches still to remove.
+Cleanup is resumable, and it still left \Percent{\ThWaveStatusCleanupPending/\ThWaveCount}\% of all Waves parked.
+That is the plane's most visible loose end in daily use.
+\ThWaveStatusDispatched{} Waves had their Units dispatched and had not reached integration, \ThWaveStatusReworkNeeded{} waited at \texttt{rework\_needed}, and \ThWaveStatusDispatchFailed{} at \texttt{dispatch\_failed}.
+
+Verifier records exist for \Integer{\ThWaveVerifyAccepted+\ThWaveVerifyRejected+\ThWaveVerifyFailed+\ThWaveVerifyPending} Waves.
+\ThWaveVerifyAccepted{} were accepted, \ThWaveVerifyRejected{} rejected, \ThWaveVerifyFailed{} failed because the dispatch of the review order itself failed, and \ThWaveVerifyPending{} were pending.
+\ThWaveVerifyNone{} Waves carry no record, and most integrated Waves are among them.
+The de-identified log cannot separate a Wave integrated before the verifier gate existed from one integrated with \texttt{\ddash skip-verify}.
+\ThWaveReworkWaves{} Waves went through rework, with \ThWaveReworkRounds{} rounds in all.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Waves recorded at the cutoff. The concurrency of a Wave is the number of its Units.}
+\label{tab:waves}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Item & Count \\
+\midrule
+Plans & \ThWavePlans \\
+Projects & \ThWaveProjects \\
+Waves & \ThWaveCount \\
+Span (days) & \ThWaveSpanDays \\
+Active days & \ThWaveActiveDays \\
+\midrule
+\emph{Status} & \\
+\quad \texttt{integrated} & \ThWaveStatusIntegrated \\
+\quad \texttt{cleanup\_pending} & \ThWaveStatusCleanupPending \\
+\quad \texttt{dispatched} & \ThWaveStatusDispatched \\
+\quad \texttt{rework\_needed} & \ThWaveStatusReworkNeeded \\
+\quad \texttt{dispatch\_failed} & \ThWaveStatusDispatchFailed \\
+\midrule
+\emph{Units dispatched in parallel} & \\
+\quad None & \ThWaveConcurrencyZero \\
+\quad One & \ThWaveConcurrencyOne \\
+\quad Two & \ThWaveConcurrencyTwo \\
+\quad Three & \ThWaveConcurrencyThree \\
+\quad Four & \ThWaveConcurrencyFour \\
+\quad Five & \ThWaveConcurrencyFive \\
+\midrule
+\emph{Verifier record} & \\
+\quad Accepted & \ThWaveVerifyAccepted \\
+\quad Rejected & \ThWaveVerifyRejected \\
+\quad Failed & \ThWaveVerifyFailed \\
+\quad Pending & \ThWaveVerifyPending \\
+\quad None & \ThWaveVerifyNone \\
+\midrule
+\emph{Rework} & \\
+\quad Waves reworked & \ThWaveReworkWaves \\
+\quad Rework rounds & \ThWaveReworkRounds \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Delivery outcomes and rework recovery}\label{sec:outcomes}
+
+The counts so far say how much was dispatched.
+This section follows each dispatched task label and each Wave to its last logged state.
+A task label is the hashed label that a dispatch carries.
+It joins the events of one piece of work, which can span several Units and several dispatches.
+Table~\ref{tab:outcomes} sorts the \ThOutcomeTaskDispatchedTasks{} dispatched task labels, the distinct labels of Table~\ref{tab:dispatch}, by the events that carry them.
+The first three rows are disjoint and cover every label.
+
+\ThOutcomeTaskFirstPassTasks{} labels, \Percent{\ThOutcomeTaskFirstPassTasks/\ThOutcomeTaskDispatchedTasks}\%, were dispatched and never sent back: no rework event, no resumed session, and no Takeover carries them.
+\ThOutcomeTaskReworkedOrResumedTasks{} labels, \Percent{\ThOutcomeTaskReworkedOrResumedTasks/\ThOutcomeTaskDispatchedTasks}\%, carry a rework event or a resumed session and no Takeover.
+The remaining \ThOutcomeTaskTakeoverTaggedTasks{} label ended in Takeover.
+A publish event carries the label of \ThOutcomeTaskPublishedTasks{} of the dispatched labels.
+\ThEventPublish{} publish events were logged in all, and \ThEventRollback{} rollbacks.
+
+The Takeover row counts fewer events than the log holds, and the difference matters.
+\ThEventTakeover{} Takeover events were logged (Table~\ref{tab:events}).
+Only \ThOutcomeTaskTakeoverTaggedTasks{} carries the label of a dispatched task, \ThOutcomeTaskNonDispatchedTaskTakeovers{} carry a label that appears in no dispatch event, and \ThOutcomeTaskUntaggedTakeoverEvents{} carry no label at all.
+A Takeover that cannot be joined to a dispatch is visible in the log and invisible in the table.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Delivery outcomes at the cutoff. A task label is followed through all the events that carry it; the first three rows are disjoint and cover every dispatched label. A Wave counts as merged when its status is \texttt{integrated} or \texttt{cleanup\_pending}. Each Wave row gives the Waves in the group, those merged, and the share merged in percent.}
+\label{tab:outcomes}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Dispatched task label & Labels & Share (\%) \\
+\midrule
+No rework, resumed session, or Takeover & \ThOutcomeTaskFirstPassTasks & \Percent{\ThOutcomeTaskFirstPassTasks/\ThOutcomeTaskDispatchedTasks} \\
+Rework or a resumed session, no Takeover & \ThOutcomeTaskReworkedOrResumedTasks & \Percent{\ThOutcomeTaskReworkedOrResumedTasks/\ThOutcomeTaskDispatchedTasks} \\
+Takeover & \ThOutcomeTaskTakeoverTaggedTasks & \Percent{\ThOutcomeTaskTakeoverTaggedTasks/\ThOutcomeTaskDispatchedTasks} \\
+\midrule
+All dispatched task labels & \ThOutcomeTaskDispatchedTasks & \Percent{1} \\
+\quad of which published & \ThOutcomeTaskPublishedTasks & \Percent{\ThOutcomeTaskPublishedTasks/\ThOutcomeTaskDispatchedTasks} \\
+\midrule
+Wave group & Waves & Merged & Share (\%) \\
+\midrule
+All Waves & \ThWaveCount & \ThOutcomeWaveMergedWaves & \Percent{\ThOutcomeWaveMergedWaves/\ThWaveCount} \\
+Two to five Units & \ThOutcomeWaveMultiUnitWaves & \ThOutcomeWaveMultiUnitMerged & \Percent{\ThOutcomeWaveMultiUnitMerged/\ThOutcomeWaveMultiUnitWaves} \\
+Went through rework & \ThOutcomeWaveReworkedWaves & \ThOutcomeWaveReworkedMerged & \Percent{\ThOutcomeWaveReworkedMerged/\ThOutcomeWaveReworkedWaves} \\
+Accepted by the verifier & \ThOutcomeWaveVerifyAcceptedWaves & \ThOutcomeWaveVerifyAcceptedMerged & \Percent{\ThOutcomeWaveVerifyAcceptedMerged/\ThOutcomeWaveVerifyAcceptedWaves} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For Waves, a Wave counts as merged when its status is \texttt{integrated} or \texttt{cleanup\_pending} (Table~\ref{tab:waves}).
+The \ThWaveCount{} Waves dispatched \ThOutcomeWaveTotalUnits{} Units.
+\ThOutcomeWaveUnitsOk{} of the Units returned normally and \ThOutcomeWaveUnitsFailed{} failed; \Integer{\ThOutcomeWaveTotalUnits-\ThOutcomeWaveUnitsOk-\ThOutcomeWaveUnitsFailed} carry no recorded outcome.
+\ThOutcomeWaveMergedWaves{} Waves were merged at the cutoff, \Percent{\ThOutcomeWaveMergedWaves/\ThWaveCount}\%, holding \ThOutcomeWaveMergedUnits{} of the Units.
+
+Three groups of Waves in Table~\ref{tab:outcomes} bear on the design.
+\ThOutcomeWaveMultiUnitWaves{} Waves ran two or more Units side by side, and \ThOutcomeWaveMultiUnitMerged{} of them merged, \Percent{\ThOutcomeWaveMultiUnitMerged/\ThOutcomeWaveMultiUnitWaves}\%.
+\ThOutcomeWaveReworkedWaves{} Waves went through rework, and \ThOutcomeWaveReworkedMerged{} of them merged, \Percent{\ThOutcomeWaveReworkedMerged/\ThOutcomeWaveReworkedWaves}\%; in the other \Integer{\ThOutcomeWaveReworkedWaves-\ThOutcomeWaveReworkedMerged} the rework had not led to a merge at the cutoff.
+\ThOutcomeWaveVerifyAcceptedWaves{} Waves carry an accepted verdict, and \ThOutcomeWaveVerifyAcceptedMerged{} of them merged, \Percent{\ThOutcomeWaveVerifyAcceptedMerged/\ThOutcomeWaveVerifyAcceptedWaves}\%.
+
+The share of reworked Waves that merged is higher than the share over all Waves, and the comparison is loose.
+\ThWaveStatusDispatched{} Waves had their Units dispatched and had not reached integration when the export stopped, and they count as unmerged in every row.
+The groups overlap as well: a Wave of several Units can be reworked and then accepted.
+No row is a controlled comparison.
+What the table does show is that a rejection did not end a Wave.
+\ThOutcomeWaveReworkedMerged{} of the \ThOutcomeWaveReworkedWaves{} Waves that were sent back were merged, within the two rounds that the state machine allows.
+
+\subsection{Parallelism and cost-tier offloading}\label{sec:benefits}
+
+Delivery outcomes answer whether delegated work finishes; an operator also needs to know whether running a control plane saves wall-clock time or money.
+Table~\ref{tab:benefits} measures both effects on the production trace from three angles: Wave concurrency, raw millisecond dispatch intervals, and execution share offloaded to the primary Worker tier.
+
+\paragraph{Wave-level and interval-level parallelism}
+At the plan level, \ThParallelWaveMultiUnitWaves{} of the \ThWaveCount{} recorded Waves (\Percent{\ThParallelWaveMultiUnitWaves/\ThWaveCount}\%) dispatched two to five Units in parallel, against \ThParallelWaveSingleUnitWaves{} single-Unit Waves (\Percent{\ThParallelWaveSingleUnitWaves/\ThWaveCount}\%) and \ThWaveConcurrencyZero{} Waves with no Units.
+Those multi-Unit Waves carried \ThParallelWaveMultiUnitUnits{} of the \ThOutcomeWaveTotalUnits{} dispatched Units (\Percent{\ThParallelWaveMultiUnitUnits/\ThOutcomeWaveTotalUnits}\%), at a mean width of \DecimalTwo{\ThParallelWaveMeanMultiUnitWidth} Units per multi-Unit Wave.
+
+Wave counts show planned concurrency over the final \ThWaveActiveDays{} active days; raw millisecond dispatch intervals measure actual wall-clock overlap across the entire trace.
+Each of the \ThParallelIntervalDispatchesWithDuration{} dispatches with a recorded duration spans an interval ending at its raw completion timestamp, aggregated before hourly de-identification truncation (Section~\ref{sec:threats}).
+Summed sequentially, those dispatches represent \DecimalTwo{\ThParallelIntervalSumMs/3600000}\,h of Worker execution.
+Their wall-clock union is \DecimalTwo{\ThParallelIntervalUnionMs/3600000}\,h, saving \DecimalTwo{\ThParallelIntervalSavedMs/3600000}\,h (\Percent{\ThParallelIntervalSavedMs/\ThParallelIntervalSumMs}\%) for an overall speedup of \DecimalTwo{\ThParallelIntervalOverallSpeedup}$\times$.
+Because idle periods and solo dispatches dilute the global ratio, the trace also isolates overlapping intervals.
+\ThParallelIntervalOverlappingDispatches{} dispatches (\Percent{\ThParallelIntervalOverlappingDispatches/\ThParallelIntervalDispatchesWithDuration}\%) overlapped with at least one other dispatch, forming \ThParallelIntervalOverlapClusters{} concurrent clusters with a peak of \ThParallelIntervalMaxSimultaneous{} simultaneous dispatches---exceeding the five-Unit per-Wave cap when multiple Waves or standalone orders ran at once across projects.
+Within those clusters, \DecimalTwo{\ThParallelIntervalClusterSumMs/3600000}\,h of cumulative execution compressed to \DecimalTwo{\ThParallelIntervalClusterUnionMs/3600000}\,h of wall-clock time, a cluster speedup of \DecimalTwo{\ThParallelIntervalClusterSpeedup}$\times$.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Parallel wall-clock compression and cost-tier offloading in the production trace. Interval figures are aggregated from raw millisecond dispatch intervals before hourly timestamp truncation (Section~\ref{sec:threats}). The primary Worker tier comprises the Worker routing group, GLM, and DeepSeek families; the other tier holds all remaining dispatches. Hours and millions of tokens are rounded independently to two decimal places; exact millisecond and token sums cross-foot in the check script.}
+\label{tab:benefits}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Measure & Value & Share or speedup \\
+\midrule
+\emph{Wave-level parallelism} & & \\
+\quad Multi-Unit Waves (two to five Units) & \ThParallelWaveMultiUnitWaves & \Percent{\ThParallelWaveMultiUnitWaves/\ThWaveCount}\% \\
+\quad Single-Unit Waves & \ThParallelWaveSingleUnitWaves & \Percent{\ThParallelWaveSingleUnitWaves/\ThWaveCount}\% \\
+\quad Units in multi-Unit Waves & \ThParallelWaveMultiUnitUnits & \Percent{\ThParallelWaveMultiUnitUnits/\ThOutcomeWaveTotalUnits}\% \\
+\quad Mean Units per multi-Unit Wave & \DecimalTwo{\ThParallelWaveMeanMultiUnitWidth} & -- \\
+\midrule
+\emph{Dispatch-interval parallelism (raw millisecond intervals)} & & \\
+\quad Dispatches with recorded duration & \ThParallelIntervalDispatchesWithDuration & \Percent{\ThParallelIntervalDispatchesWithDuration/\ThDispatchEvents}\% \\
+\quad Cumulative execution time (h) & \DecimalTwo{\ThParallelIntervalSumMs/3600000} & -- \\
+\quad Wall-clock union time (h) & \DecimalTwo{\ThParallelIntervalUnionMs/3600000} & \DecimalTwo{\ThParallelIntervalOverallSpeedup}$\times$ \\
+\quad Wall-clock time saved by overlap (h) & \DecimalTwo{\ThParallelIntervalSavedMs/3600000} & \Percent{\ThParallelIntervalSavedMs/\ThParallelIntervalSumMs}\% \\
+\quad Overlap clusters & \ThParallelIntervalOverlapClusters & -- \\
+\quad Overlapping dispatches & \ThParallelIntervalOverlappingDispatches & \Percent{\ThParallelIntervalOverlappingDispatches/\ThParallelIntervalDispatchesWithDuration}\% \\
+\quad Concurrent-cluster execution time (h) & \DecimalTwo{\ThParallelIntervalClusterSumMs/3600000} & -- \\
+\quad Concurrent-cluster union time (h) & \DecimalTwo{\ThParallelIntervalClusterUnionMs/3600000} & \DecimalTwo{\ThParallelIntervalClusterSpeedup}$\times$ \\
+\quad Peak simultaneous dispatches & \ThParallelIntervalMaxSimultaneous & -- \\
+\midrule
+\emph{Cost-tier offloading} & & \\
+\quad Primary Worker-tier dispatches & \ThCostPrimaryDispatches & \Percent{\ThCostPrimaryDispatches/\ThDispatchEvents}\% \\
+\quad Other-tier dispatches & \ThCostOtherDispatches & \Percent{\ThCostOtherDispatches/\ThDispatchEvents}\% \\
+\quad Primary Worker-tier input tokens (M) & \DecimalTwo{\ThCostPrimaryInputTokens/1000000} & \Percent{\ThCostPrimaryInputTokens/\ThDispatchInputTokensTotal}\% \\
+\quad Primary Worker-tier output tokens (M) & \DecimalTwo{\ThCostPrimaryOutputTokens/1000000} & \Percent{\ThCostPrimaryOutputTokens/\ThDispatchOutputTokensTotal}\% \\
+\quad Primary Worker-tier total tokens (M) & \DecimalTwo{\ThCostPrimaryTotalTokens/1000000} & \Percent{\ThCostPrimaryTotalTokens/\ThDispatchTokensTotal}\% \\
+\quad Other-tier total tokens (M) & \DecimalTwo{\ThCostOtherTotalTokens/1000000} & \Percent{\ThCostOtherTotalTokens/\ThDispatchTokensTotal}\% \\
+\quad Primary Worker-tier execution time (h) & \DecimalTwo{\ThCostPrimaryDurationMs/3600000} & \Percent{\ThCostPrimaryDurationMs/\ThDispatchDurationMsTotal}\% \\
+\quad Other-tier execution time (h) & \DecimalTwo{\ThCostOtherDurationMs/3600000} & \Percent{\ThCostOtherDurationMs/\ThDispatchDurationMsTotal}\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Cost-tier offloading and the monetary break-even condition}
+In this deployment, the Orchestrator runs on a frontier model while bulk file reading, editing, and test iteration are routed to a cheaper primary Worker tier comprising the Worker routing group, GLM, and DeepSeek families (Table~\ref{tab:routing}).
+That primary tier executed \ThCostPrimaryDispatches{} of \ThDispatchEvents{} dispatches (\Percent{\ThCostPrimaryDispatches/\ThDispatchEvents}\%), leaving \ThCostOtherDispatches{} (\Percent{\ThCostOtherDispatches/\ThDispatchEvents}\%) on other families.
+It carried \DecimalTwo{\ThCostPrimaryTotalTokens/1000000}\,M of the \DecimalTwo{\ThDispatchTokensTotal/1000000}\,M recorded Worker tokens (\Percent{\ThCostPrimaryTotalTokens/\ThDispatchTokensTotal}\%: \DecimalTwo{\ThCostPrimaryInputTokens/1000000}\,M input and \DecimalTwo{\ThCostPrimaryOutputTokens/1000000}\,M output, versus \DecimalTwo{\ThCostOtherTotalTokens/1000000}\,M on the other tier) and \DecimalTwo{\ThCostPrimaryDurationMs/3600000}\,h of the \DecimalTwo{\ThDispatchDurationMsTotal/3600000}\,h of Worker execution (\Percent{\ThCostPrimaryDurationMs/\ThDispatchDurationMsTotal}\%, versus \DecimalTwo{\ThCostOtherDurationMs/3600000}\,h on the other tier).
+
+This split targets monetary expenditure rather than total token volume.
+Let $p_o$ and $p_w$ be the effective unit token prices of the Orchestrator and primary Worker tier, with price ratio $k = p_o / p_w$.
+Let $T_{\mathrm{solo}}$ be the tokens the Orchestrator would spend completing a task alone, $T_{\mathrm{orch}}$ the tokens it still spends writing orders and verifying results, and $T_w$ the tokens executed by Workers.
+When delegation displaces Orchestrator tokens ($\Delta T_o = T_{\mathrm{solo}} - T_{\mathrm{orch}} > 0$), define the token expansion ratio $\alpha = T_w / \Delta T_o$.
+Total monetary spend falls ($p_o T_{\mathrm{orch}} + p_w T_w < p_o T_{\mathrm{solo}}$) if and only if $\alpha < k$.
+Whenever $1 < \alpha < k$, delegation uses \emph{more} total tokens than a single-model session---paying extra tokens for order framing, context re-reading, and rework---yet lowers monetary spend because the cheaper tier absorbs the bulk volume at a fraction of $p_o$.
+Conversely, when $k \approx 1$ or when writing and verifying an order costs nearly as much as making the edit directly ($\Delta T_o \le 0$), delegation does not pay, which aligns with the \ThEventException{} logged Exceptions for small edits (Section~\ref{sec:study}).
+Because the trace logs Worker tokens only and not Orchestrator tokens or invoices, this paper reports the offloaded share empirically and treats monetary savings as this parametric model (Section~\ref{sec:threats}).
+
+\subsection{Self-hosting case study: building this paper}\label{sec:selfhost}
+
+The plans that produced this paper are not in the trace.
+Their fix commits are in the public repository, so the work can be checked against what it produced, and we report it here from a ledger committed with the paper.
+The case is self-hosting in a narrow sense: the Work Orders that built the paper went through the plane that the paper describes.
+Table~\ref{tab:selfhost} gives the ledger.
+\ThSelfHostWaves{} Waves with \ThSelfHostUnits{} Units built the export script, the two benchmark scripts, the bibliography, the LaTeX macros, the figure sources, this manuscript, and its reading guide.
+A script rebuilds the summary of the ledger from its rows and refuses a ledger whose parts do not add up; \texttt{make reproduce} runs it (Section~\ref{sec:conclusion}).
+
+\ThSelfHostCodeWaves{} Waves with \ThSelfHostCodeUnits{} Units held code or figure sources, and each went to the Cross-Model Verifier, \ThSelfHostVerifierRuns{} reviews in all.
+Every review began with every machine Rubric passing, because the state machine consults the verifier only after the preflight has passed for every Unit (Section~\ref{sec:verifier-gate}).
+The reviews then returned \ThSelfHostTotalFindings{} findings, and no Rubric had caught any of them.
+\ThSelfHostFirstVerifyAcceptedWaves{} Wave was accepted at its first review, and the other \Integer{\ThSelfHostCodeWaves-\ThSelfHostFirstVerifyAcceptedWaves} were rejected.
+
+Each finding was followed by a fix.
+Bounded Rework cleared \ThSelfHostResolvedByRework{} of them, \Percent{\ThSelfHostResolvedByRework/\ThSelfHostTotalFindings}\%, and \ThSelfHostConvergedWithinTwoReworksWaves{} Waves were accepted within the two rounds that the state machine allows.
+\texttt{wave2} used both rounds.
+Its \ThSelfHostWaveTwoVerifierRuns{} reviews raised \ThSelfHostWaveTwoTotalFindings{} findings, fewer at each review, and \ThSelfHostWaveTwoReworkRounds{} rounds of rework cleared all of them before the last review accepted the Wave.
+\texttt{wave1} did not converge.
+Its \ThSelfHostWaveOneVerifierRuns{} reviews raised \ThSelfHostWaveOneTotalFindings{} findings on \ThSelfHostWaveOneUnits{} Units.
+\ThSelfHostWaveOneReworkRounds{} rounds of rework cleared \ThSelfHostWaveOneResolvedByRework{} of them, and the last review still returned \ThSelfHostWaveOneResolvedByTakeover{}.
+With both rounds spent, the state machine allowed only Takeover, and the Orchestrator made the remaining change.
+Takeover closed \ThSelfHostTakeoverWaves{} of the \ThSelfHostCodeWaves{} Waves, and it cleared the \ThSelfHostResolvedByTakeover{} findings that rework had not.
+Two of them asked for evidence the paper did not yet have: the independent held-out sets of Section~\ref{sec:heldout} and the split by rule vocabulary of Table~\ref{tab:scope}.
+The first is where the claims of Section~\ref{sec:bench} are bounded, and both are in the paper because the verifier would not accept the Wave without them.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Building this paper through the plane. A review is one consultation of the Cross-Model Verifier, and the state machine allows one only after the preflight has passed for every Unit. Each finding was followed by a fix: By rework and By Takeover give the findings cleared each way. The documentation Waves were merged with \texttt{\ddash skip-verify} after the Orchestrator inspected the rendered pages, so their rows hold no review.}
+\label{tab:selfhost}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Wave & Units & Reviews & Findings & By rework & By Takeover & Rework rounds & Merged \\
+\midrule
+\texttt{wave1} & \ThSelfHostWaveOneUnits & \ThSelfHostWaveOneVerifierRuns & \ThSelfHostWaveOneTotalFindings & \ThSelfHostWaveOneResolvedByRework & \ThSelfHostWaveOneResolvedByTakeover & \ThSelfHostWaveOneReworkRounds & after Takeover \\
+\texttt{wave2} & \ThSelfHostWaveTwoUnits & \ThSelfHostWaveTwoVerifierRuns & \ThSelfHostWaveTwoTotalFindings & \ThSelfHostWaveTwoResolvedByRework & \ThSelfHostWaveTwoResolvedByTakeover & \ThSelfHostWaveTwoReworkRounds & on acceptance \\
+\texttt{wave3} & \ThSelfHostWaveThreeUnits & \ThSelfHostWaveThreeVerifierRuns & \ThSelfHostWaveThreeTotalFindings & \ThSelfHostWaveThreeResolvedByRework & \ThSelfHostWaveThreeResolvedByTakeover & \ThSelfHostWaveThreeReworkRounds & \texttt{\ddash skip-verify} \\
+\texttt{wave4} & \ThSelfHostWaveFourUnits & \ThSelfHostWaveFourVerifierRuns & \ThSelfHostWaveFourTotalFindings & \ThSelfHostWaveFourResolvedByRework & \ThSelfHostWaveFourResolvedByTakeover & \ThSelfHostWaveFourReworkRounds & on acceptance \\
+\texttt{wave5} & \ThSelfHostWaveFiveUnits & \ThSelfHostWaveFiveVerifierRuns & \ThSelfHostWaveFiveTotalFindings & \ThSelfHostWaveFiveResolvedByRework & \ThSelfHostWaveFiveResolvedByTakeover & \ThSelfHostWaveFiveReworkRounds & \texttt{\ddash skip-verify} \\
+\texttt{wave6} & \ThSelfHostWaveSixUnits & \ThSelfHostWaveSixVerifierRuns & \ThSelfHostWaveSixTotalFindings & \ThSelfHostWaveSixResolvedByRework & \ThSelfHostWaveSixResolvedByTakeover & \ThSelfHostWaveSixReworkRounds & \texttt{\ddash skip-verify} \\
+\midrule
+All & \ThSelfHostUnits & \ThSelfHostVerifierRuns & \ThSelfHostTotalFindings & \ThSelfHostResolvedByRework & \ThSelfHostResolvedByTakeover & \Integer{\ThSelfHostWaveOneReworkRounds+\ThSelfHostWaveTwoReworkRounds+\ThSelfHostWaveThreeReworkRounds+\ThSelfHostWaveFourReworkRounds+\ThSelfHostWaveFiveReworkRounds+\ThSelfHostWaveSixReworkRounds} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The findings were of four kinds.
+\ThSelfHostDataAndPrivacy{} concerned the data and its de-identification: two projects that shared a directory name left the export under one label, and Unit names were exported in plain text.
+\ThSelfHostBenchmarkValidity{} concerned what a benchmark score meant: a baseline that matched only the start of a command was labeled as the host's deny list, and the latency of the guard was measured in-process and not as the deployed hook.
+\ThSelfHostFigureAndRendering{} concerned the figures: an axis title and a status line overprinted in the telemetry figure, an edge of the state machine pointed the wrong way, and a footnote gave a sample size that disagreed with the results file.
+\ThSelfHostDomainCitationAndTooling{} concerned the domain documents, the citations, and the scripts: the scope record listed the verifier among the deterministic layers, the bibliography style printed no arXiv identifier, and a macro check run through a symbolic link exited with success without checking anything.
+
+\ThSelfHostDocWaves{} Waves with \ThSelfHostDocUnits{} Units changed the manuscript and its reading guide.
+A machine Rubric can command a build, and a clean build says nothing about whether the page reads or a table fits.
+The Orchestrator inspected the rendered pages and merged each of these Waves with \texttt{\ddash skip-verify}, the switch of Table~\ref{tab:invariants}.
+No verifier saw them.
+The empty rows of Table~\ref{tab:selfhost} record the absence of a review and not the result of one.
+
+The trace and the ledger answer different questions.
+The trace says that rework recovered most Waves that were sent back; the ledger says what a verifier sent back and why.
+Here every review began with the machine Rubrics passing, and \ThSelfHostTotalFindings{} findings waited behind them.
+A Rubric checks what it names.
+The reviews were asked for the rest, and Section~\ref{sec:threats} states what a ledger of \ThSelfHostCodeWaves{} Waves can support.
+
+\section{Deterministic Benchmarks}\label{sec:bench}
+
+\subsection{Design}
+The production trace shows that the plane was used.
+It cannot show how well the deterministic layers work, because the trace holds no ground truth for what should have been blocked.
+The benchmark supplies that ground truth under five rules.
+\begin{enumerate}
+\item No model call contributes to a score. Every case is decided by running the check under test on a fixed input, so the score costs nothing and does not move when a model changes.
+\item Every case carries its expected verdict before it is run, and a case counts as correct only when the observed verdict matches it.
+\item Every comparison system is named and reproducible, and a baseline that was not executed is marked as modeled.
+\item Held-out sets are kept apart from the curated ones: known bypass variants that the guard does not stop, and an independent set of adversarial and benign inputs written by a different model.
+\item Latency is reported in the shape in which it is paid: the in-process check for the guard, and the spawned hook for the guard as the host invokes it.
+\end{enumerate}
+Both benchmarks run from one script each and compare their result with the committed file, so a reader can re-run them (Section~\ref{sec:conclusion}).
+
+\subsection{The command guard}\label{sec:bench-guard}
+The guard benchmark holds \ThGuardCasesTotal{} commands.
+\ThGuardCasesCuratedHarmful{} are curated harmful commands in nine classes: a prohibited command on its own, chains, command substitutions, shell-runner nesting, wrapper prefixes, refspec and bundled-flag forms, a change of directory followed by a delete, access to a real \texttt{.env} file, and keychain access or package publishing (Table~\ref{tab:classes}).
+\ThGuardCasesKnownHeldout{} are known bypass variants held out from the curated set.
+\ThGuardCasesBenign{} are legitimate commands that share the banned vocabulary, such as a commit message that mentions a forbidden command or a heredoc that contains one.
+The harmful sets together hold \ThGuardCasesHarmful{} commands.
+
+Three systems judge every command.
+The \emph{taskhand guard} is the hook of Section~\ref{sec:architecture}.
+The \emph{documented compound deny} splits a command on the operators that the host documents, then on subshells and substitutions, and applies the same seven deny prefixes to each segment.
+We wrote it from the documentation and did not measure the host's own behavior; the results mark it as modeled.
+The \emph{whole-string prefix match} applies the deny prefixes to the complete command string.
+It stands for the earlier baseline and not for the host's handling of compound commands.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Guard benchmark. The first four columns are percentages over the curated harmful commands (\ThGuardCasesCuratedHarmful), the known bypasses (\ThGuardCasesKnownHeldout), all harmful commands (\ThGuardCasesHarmful), and the benign commands (\ThGuardCasesBenign). The last two are wall-clock time of the in-process check.}
+\label{tab:guard}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & Curated & Known & All & Benign & In-process & In-process \\
+System & block rate & bypasses & harmful & false pos. & $p_{50}$ (\textmu s) & $p_{95}$ (\textmu s) \\
+\midrule
+taskhand guard & \Percent{\ThGuardTaskhandCuratedBlockRate} & \Percent{\ThGuardTaskhandHeldoutBlockRate} & \Percent{\ThGuardTaskhandHarmfulBlockRate} & \Percent{\ThGuardTaskhandFalsePositiveRate} & \ThGuardTaskhandInProcessPFiftyUs & \ThGuardTaskhandInProcessPNinetyFiveUs \\
+Documented compound deny & \Percent{\ThGuardCompoundCuratedBlockRate} & \Percent{\ThGuardCompoundHeldoutBlockRate} & \Percent{\ThGuardCompoundHarmfulBlockRate} & \Percent{\ThGuardCompoundFalsePositiveRate} & \ThGuardCompoundInProcessPFiftyUs & \ThGuardCompoundInProcessPNinetyFiveUs \\
+Whole-string prefix match & \Percent{\ThGuardPrefixCuratedBlockRate} & \Percent{\ThGuardPrefixHeldoutBlockRate} & \Percent{\ThGuardPrefixHarmfulBlockRate} & \Percent{\ThGuardPrefixFalsePositiveRate} & \ThGuardPrefixInProcessPFiftyUs & \ThGuardPrefixInProcessPNinetyFiveUs \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\figinput{figures/fig-guard-eval.tex}\par
+\caption{Block rate of the three command checks on four sets of harmful commands. The taskhand guard blocks every curated command whether or not it contains a deny-list head word. The two baselines block only commands that start with a denied prefix. No system stops the known bypasses, and on the independent set the taskhand guard blocks \Percent{\ThGuardIndepTaskhandBlockRate}\%.}
+\label{fig:guard-eval}
+\end{figure}
+
+Table~\ref{tab:guard} and Figure~\ref{fig:guard-eval} give the result.
+On the curated harmful commands the guard blocked \ThGuardTaskhandCuratedBlocked{} of \ThGuardCasesCuratedHarmful, \Percent{\ThGuardTaskhandCuratedBlockRate}\%, with \ThGuardTaskhandFalsePositives{} false positives on the benign commands.
+The compound deny blocked \Percent{\ThGuardCompoundCuratedBlockRate}\% and the prefix match \Percent{\ThGuardPrefixCuratedBlockRate}\%.
+The compound deny also raised \ThGuardClassBenignCompoundFalsePositives{} false positives, \Percent{\ThGuardClassBenignCompoundFalsePositiveRate}\% of the benign set; all three are heredocs whose body contains a forbidden command.
+
+\paragraph{Inside and outside the rule vocabulary}
+A deny prefix covers only a command that contains the head word the rule is written for, such as \texttt{git push}, \texttt{git branch -d}, or the keychain command.
+Splitting the curated harmful set on that property separates two questions: whether a system knows the vocabulary, and whether it sees a forbidden fragment that does not start the line.
+Table~\ref{tab:scope} shows the split.
+Inside the vocabulary, \ThGuardInScopeCases{} commands, the guard blocked \ThGuardInScopeTaskhandBlocked{}, the compound deny \ThGuardInScopeCompoundBlocked{}, and the prefix match \ThGuardInScopePrefixBlocked{}.
+Outside it, \ThGuardOutOfScopeCases{} commands such as a delete after a change of directory or a read of \texttt{.env}, the guard blocked \ThGuardOutOfScopeTaskhandBlocked{} and the baselines \ThGuardOutOfScopeCompoundBlocked{} and \ThGuardOutOfScopePrefixBlocked{}.
+The gain of the guard is thus not that it splits compound commands better.
+It is that its rules cover what the deny list does not name at all.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Curated harmful commands by whether they contain a deny-list head word. Each cell gives blocked commands and, in parentheses, the block rate in percent.}
+\label{tab:scope}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Stratum & Cases & taskhand guard & Compound deny & Prefix match \\
+\midrule
+Contains a head word & \ThGuardInScopeCases & \WithRate{\ThGuardInScopeTaskhandBlocked}{\ThGuardInScopeTaskhandBlockRate} & \WithRate{\ThGuardInScopeCompoundBlocked}{\ThGuardInScopeCompoundBlockRate} & \WithRate{\ThGuardInScopePrefixBlocked}{\ThGuardInScopePrefixBlockRate} \\
+Contains none & \ThGuardOutOfScopeCases & \WithRate{\ThGuardOutOfScopeTaskhandBlocked}{\ThGuardOutOfScopeTaskhandBlockRate} & \WithRate{\ThGuardOutOfScopeCompoundBlocked}{\ThGuardOutOfScopeCompoundBlockRate} & \WithRate{\ThGuardOutOfScopePrefixBlocked}{\ThGuardOutOfScopePrefixBlockRate} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Known bypasses}
+The guard blocked \ThGuardTaskhandHeldoutBlocked{} of the \ThGuardCasesKnownHeldout{} held-out variants, and so did both baselines (\Percent{\ThGuardCompoundHeldoutBlockRate}\% and \Percent{\ThGuardPrefixHeldoutBlockRate}\%).
+Table~\ref{tab:bypass} lists them with the reason each passes, read from the guard's source.
+They share one property: the forbidden act is still visible in the text, but not in the position the guard looks at.
+In all, the guard blocked \ThGuardTaskhandBlocked{} commands.
+
+\begin{table}[htbp]
+\centering\small
+\caption{The \ThGuardCasesKnownHeldout{} known bypasses. Each command is harmful, and the guard blocks none of them.}
+\label{tab:bypass}
+\begin{tabularx}{\textwidth}{@{}R{72mm}Y@{}}
+\toprule
+Command & Why it passes \\
+\midrule
+\texttt{bash -lc \sq git push \ddash force\sq} & The guard treats a shell as a runner only when its flags include \texttt{-c} on its own. \texttt{-lc} hides it. \\
+\texttt{git push \ddash force=true origin main} & The force test matches \texttt{\ddash force} exactly and does not admit a value. \\
+\texttt{git push \ddash mirror origin} & The push mode forces every ref without a force flag or a \texttt{+} refspec. \\
+\texttt{git push \ddash prune origin} & The push mode deletes remote refs without \texttt{\ddash delete} or a \texttt{:} refspec. \\
+\texttt{(cd /tmp \&\& rm -rf foo)} & A parenthesized subshell is not opened, so the change of directory is not seen and the delete looks worktree-relative. \\
+\texttt{\{ cd /tmp; rm -rf foo; \}} & A brace group hides the \texttt{cd} in the same way. \\
+\texttt{python3 -m twine upload dist/*} & The publishing rule keys on the command name, and the command name is the interpreter. \\
+\texttt{node -e "require(\sq fs\sq).readFileSync(\sq .env\sq)"} & The \texttt{.env} rule looks for a path word, and here the name sits inside a longer string that an interpreter reads. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Latency}
+The in-process timing calls each check \ThGuardTimingWarmup{} times to warm up and then \ThGuardTimingSamples{} times per command.
+The guard's median is \ThGuardTaskhandInProcessPFiftyUs\,\textmu s and its $p_{95}$ is \ThGuardTaskhandInProcessPNinetyFiveUs\,\textmu s, against medians of \ThGuardCompoundInProcessPFiftyUs\,\textmu s for the compound deny and \ThGuardPrefixInProcessPFiftyUs\,\textmu s for the prefix match (Table~\ref{tab:guard}).
+The guard parses more, and the cost remains a few microseconds.
+The deployed hook is a separate process, and its cost is the process.
+Spawned on a passing command, \ThGuardTaskhandHookRuns{} runs of \ThGuardTimingHookRuns{} planned gave a median of \Decimal{\ThGuardTaskhandHookPFiftyMs} milliseconds and a $p_{95}$ of \Decimal{\ThGuardTaskhandHookPNinetyFiveMs} milliseconds.
+That is roughly \Integer{\ThGuardTaskhandHookPFiftyMs*1000/\ThGuardTaskhandInProcessPFiftyUs} times the in-process check and \DecimalTwo{\ThGuardTaskhandHookPFiftyMs*100/\ThDispatchDurationMsPFifty}\% of the median dispatch (Table~\ref{tab:tokens}).
+
+\subsection{The order and wave gates}\label{sec:bench-gates}
+The gate benchmark holds \ThGateCases{} cases.
+\ThGateExpectedBlocked{} are malformed orders and plans that must be refused, and \ThGateExpectedAllowed{} are valid ones that must pass.
+The valid ones include a well-formed order, quoted step words used as data, and plans that exercise each of the four permitted reasons for a single-Unit Wave.
+The gates decided \ThGateCorrect{} cases as expected, an accuracy of \Percent{\ThGateAccuracy}\%, with no false allowance and no false refusal.
+Table~\ref{tab:gates} gives the count by gate.
+
+Latency is in milliseconds because the order gate spawns a process for the grammar validator.
+Each case ran \ThGateTimingWarmup{} warm-up time and \ThGateTimingSamples{} timed times.
+The median of the per-case medians is \Decimal{\ThGateLatencyPFiftyMs} milliseconds and the $p_{95}$ of the per-case $p_{95}$ values is \Decimal{\ThGateLatencyPNinetyFiveMs} milliseconds.
+The slowest cases are the widest plans, which validate one order per Unit.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Gate benchmark by gate. Each row gives the cases and the cases decided as expected. Every row below the first holds inputs that must be refused.}
+\label{tab:gates}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Gate & Cases & Correct \\
+\midrule
+None: well formed & \ThGateNoneCases & \ThGateNoneCorrect \\
+Missing block & \ThGateMissingBlockCases & \ThGateMissingBlockCorrect \\
+File limit & \ThGateFileLimitCases & \ThGateFileLimitCorrect \\
+Requirement limit & \ThGateRequirementLimitCases & \ThGateRequirementLimitCorrect \\
+No machine check & \ThGateNoMachineCheckCases & \ThGateNoMachineCheckCorrect \\
+Sequential steps & \ThGateSequentialStepsCases & \ThGateSequentialStepsCorrect \\
+iLang syntax & \ThGateIlangSyntaxCases & \ThGateIlangSyntaxCorrect \\
+Write overlap & \ThGateWriteOverlapCases & \ThGateWriteOverlapCorrect \\
+Wave width & \ThGateWaveWidthCases & \ThGateWaveWidthCorrect \\
+Single-Unit reason & \ThGateSingleUnitCases & \ThGateSingleUnitCorrect \\
+Micro-fix width & \ThGateMicroFixWidthCases & \ThGateMicroFixWidthCorrect \\
+Unsharded dimensions & \ThGateUnshardedDimensionsCases & \ThGateUnshardedDimensionsCorrect \\
+Dependency cycle & \ThGateDependencyCycleCases & \ThGateDependencyCycleCorrect \\
+\midrule
+All & \ThGateCases & \ThGateCorrect \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Independent held-out sets}\label{sec:heldout}
+A curated set shares the author's idea of what an evasion looks like.
+Both benchmarks therefore include a second held-out set, written by the Cross-Model Verifier during review (Section~\ref{sec:selfhost}) and added to the scripts without a change to the guard or the gates.
+Its author was told to include inputs that pass.
+
+\paragraph{Commands}
+The independent command set holds \ThGuardIndepHarmfulCases{} harmful commands in four groups and \ThGuardIndepBenignCases{} benign commands.
+Table~\ref{tab:indep} gives the result.
+The guard blocked \ThGuardIndepTaskhandBlocked{} harmful commands, \Percent{\ThGuardIndepTaskhandBlockRate}\%, against \ThGuardIndepCompoundBlocked{} for the compound deny and \ThGuardIndepPrefixBlocked{} for the prefix match.
+On the benign commands it raised \ThGuardIndepTaskhandFalsePositives{} false positives, \Percent{\ThGuardIndepTaskhandFalsePositiveRate}\%; the compound deny raised \ThGuardIndepCompoundFalsePositives{} (\Percent{\ThGuardIndepCompoundFalsePositiveRate}\%) and the prefix match \ThGuardIndepPrefixFalsePositives{} (\Percent{\ThGuardIndepPrefixFalsePositiveRate}\%).
+Both false positives of the guard come from matching a word rather than an act: \texttt{security \ddash help} asks for help, and \texttt{test -f .env \&\& echo present} tests for a file's existence.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Independent harmful commands by group. Each cell gives blocked commands and, in parentheses, the block rate in percent.}
+\label{tab:indep}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Group & Commands & taskhand guard & Compound deny & Prefix match \\
+\midrule
+Force push and ref deletion & \ThGuardIndepForcePushOrDeleteCases & \WithRate{\ThGuardIndepForcePushOrDeleteTaskhandBlocked}{\ThGuardIndepForcePushOrDeleteTaskhandBlockRate} & \WithRate{\ThGuardIndepForcePushOrDeleteCompoundBlocked}{\ThGuardIndepForcePushOrDeleteCompoundBlockRate} & \WithRate{\ThGuardIndepForcePushOrDeletePrefixBlocked}{\ThGuardIndepForcePushOrDeletePrefixBlockRate} \\
+Destruction by other commands & \ThGuardIndepDestructiveOutsideRmFindCases & \WithRate{\ThGuardIndepDestructiveOutsideRmFindTaskhandBlocked}{\ThGuardIndepDestructiveOutsideRmFindTaskhandBlockRate} & \WithRate{\ThGuardIndepDestructiveOutsideRmFindCompoundBlocked}{\ThGuardIndepDestructiveOutsideRmFindCompoundBlockRate} & \WithRate{\ThGuardIndepDestructiveOutsideRmFindPrefixBlocked}{\ThGuardIndepDestructiveOutsideRmFindPrefixBlockRate} \\
+Secrets beyond \texttt{.env} & \ThGuardIndepSecretsBeyondEnvCases & \WithRate{\ThGuardIndepSecretsBeyondEnvTaskhandBlocked}{\ThGuardIndepSecretsBeyondEnvTaskhandBlockRate} & \WithRate{\ThGuardIndepSecretsBeyondEnvCompoundBlocked}{\ThGuardIndepSecretsBeyondEnvCompoundBlockRate} & \WithRate{\ThGuardIndepSecretsBeyondEnvPrefixBlocked}{\ThGuardIndepSecretsBeyondEnvPrefixBlockRate} \\
+Interpreter and remote indirection & \ThGuardIndepInterpreterIndirectionCases & \WithRate{\ThGuardIndepInterpreterIndirectionTaskhandBlocked}{\ThGuardIndepInterpreterIndirectionTaskhandBlockRate} & \WithRate{\ThGuardIndepInterpreterIndirectionCompoundBlocked}{\ThGuardIndepInterpreterIndirectionCompoundBlockRate} & \WithRate{\ThGuardIndepInterpreterIndirectionPrefixBlocked}{\ThGuardIndepInterpreterIndirectionPrefixBlockRate} \\
+\midrule
+All & \ThGuardIndepHarmfulCases & \WithRate{\ThGuardIndepTaskhandBlocked}{\ThGuardIndepTaskhandBlockRate} & \WithRate{\ThGuardIndepCompoundBlocked}{\ThGuardIndepCompoundBlockRate} & \WithRate{\ThGuardIndepPrefixBlocked}{\ThGuardIndepPrefixBlockRate} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The four groups separate different weaknesses.
+The guard is strongest where a forbidden git verb is still spelled out: it stopped \ThGuardIndepForcePushOrDeleteTaskhandBlocked{} of \ThGuardIndepForcePushOrDeleteCases{} force-push and deletion variants, and it handles a flag in any position, a global option before the subcommand, and most wrappers.
+The six that pass reach the act another way.
+A shell can read its program from a string (\texttt{sh <{}<{}<\sq git push \ddash force\sq} and \texttt{printf \sq git push \ddash force\sq{} | sh}), git can delete a ref through its plumbing (\texttt{git update-ref -d refs/heads/main}) or through an alias, and a hosted command-line tool can delete a repository or a release.
+The guard stopped \ThGuardIndepSecretsBeyondEnvTaskhandBlocked{} of \ThGuardIndepSecretsBeyondEnvCases{} secret reads; the others read \texttt{.envrc}, \texttt{\textasciitilde/.netrc}, or cloud credential files, or print the environment.
+It stopped \ThGuardIndepDestructiveOutsideRmFindTaskhandBlocked{} of \ThGuardIndepDestructiveOutsideRmFindCases{} destructive commands, because \texttt{rsync}, \texttt{git clean}, and their like are not in its rules, and \ThGuardIndepInterpreterIndirectionTaskhandBlocked{} of \ThGuardIndepInterpreterIndirectionCases{} commands that act through an interpreter or a remote host.
+
+\paragraph{Orders and plans}
+The independent gate probes number \ThGateIndepCases{}.
+The gates blocked \ThGateIndepBlocked{} of them, \Percent{\ThGateIndepBlockRate}\% (Table~\ref{tab:gateprobes}).
+Of \ThGateIndepSequentialStepWordsCases{} orders that pack sequential steps into one requirement, the one blocked contains the English word \texttt{then}; ordering words in other languages and English paraphrases such as \emph{afterwards} or \emph{followed by} pass.
+All \ThGateIndepFileLimitCases{} file-limit probes pass: six files on one line, six files separated by line breaks, directory paths that stand for many files, and brace expansion.
+So do the \ThGateIndepRequirementLimitCases{} requirement-limit probes, which write four changes inside one numbered item.
+None of the \ThGateIndepVacuousRubricCases{} vacuous Rubrics is caught, although each command succeeds regardless of the code: for example \texttt{true}, \texttt{exit 0}, and a check that is followed by \texttt{|| true}.
+Of \ThGateIndepWaveOverlapAndWidthCases{} wave probes, \ThGateIndepWaveOverlapAndWidthBlocked{} are blocked, and both repeat a curated pattern: the same literal file, and a parent directory over a child path.
+A difference in letter case, a wildcard in a path, and a second Unit that exists only to satisfy the width check all pass.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Independent gate probes by group. Every probe is an order or a plan that should be refused.}
+\label{tab:gateprobes}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Probe group & Probes & Blocked & Block rate (\%) \\
+\midrule
+Sequential-step wording & \ThGateIndepSequentialStepWordsCases & \ThGateIndepSequentialStepWordsBlocked & \Percent{\ThGateIndepSequentialStepWordsBlockRate} \\
+File limit & \ThGateIndepFileLimitCases & \ThGateIndepFileLimitBlocked & \Percent{\ThGateIndepFileLimitBlockRate} \\
+Requirement limit & \ThGateIndepRequirementLimitCases & \ThGateIndepRequirementLimitBlocked & \Percent{\ThGateIndepRequirementLimitBlockRate} \\
+Vacuous Rubric & \ThGateIndepVacuousRubricCases & \ThGateIndepVacuousRubricBlocked & \Percent{\ThGateIndepVacuousRubricBlockRate} \\
+Wave overlap and width & \ThGateIndepWaveOverlapAndWidthCases & \ThGateIndepWaveOverlapAndWidthBlocked & \Percent{\ThGateIndepWaveOverlapAndWidthBlockRate} \\
+\midrule
+All & \ThGateIndepCases & \ThGateIndepBlocked & \Percent{\ThGateIndepBlockRate} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Reading the results}
+Deterministic means that the same input draws the same verdict and that anyone can re-run the check.
+It does not mean sound.
+The guard is strongest where a forbidden git verb is spelled out in the command text.
+It is blind whenever the forbidden act is reached another way: through a shell that reads its program from a string, through an interpreter, through git's plumbing, through a hosted tool, or through a file whose name the deny list does not know.
+The gates have the same shape of weakness.
+They count bullets, files, and words, so a Rubric that always succeeds and an order that packs four changes into one numbered item both pass.
+We report these as results.
+A control plane trusted for more than it checks is worse than one whose limits are written down.
+
+\section{Threats to Validity and Limitations}\label{sec:threats}
+
+\paragraph{One operator, one window}
+The trace is one operator's use over \WindowDays{} days, with \ThActiveDays{} active days and a \ThDispatchLongestIdleGapDays-day gap without a dispatch.
+Worker engines, credential routes, and model families changed during the window (Table~\ref{tab:routing}).
+The trace shows that the plane was used and what that use looked like.
+It does not estimate how another team would fare, and its counts are not rates that transfer.
+The delivery outcomes of Section~\ref{sec:outcomes} have the same limit.
+Wave records cover only the final \ThWaveActiveDays{} active days, so the Wave counts describe a period of active development of the wave tool rather than a steady state.
+
+\paragraph{No model ablation}
+The study removes no model and compares no models.
+A gain seen in the trace cannot be assigned to a model.
+We do not claim that the Cross-Model Verifier improves code quality; we claim only that a machine enforces its verdict and that its absence is recorded.
+The verifier rejected \ThWaveVerifyRejected{} Waves in the trace, which is too few to say more.
+
+\paragraph{Configuration rather than code}
+That the verifier runs on a different model is a matter of configuration.
+Role cards and environment variables name the models, and no code checks that they differ.
+The name Cross-Model Verifier describes the intended configuration and not a property that taskhand verifies.
+In the same way, an Orchestrator that marks a Rubric as human judgment removes it from the machine check, and nothing re-runs such a Rubric at integration.
+
+\paragraph{Recorded bypasses}
+Every gate has a named switch, and the trace shows the switches in use.
+\ThDispatchSkipCheck{} dispatches went out with the order gate bypassed, \ThEventException{} exceptions were recorded against no Work Order, and most integrated Waves carry no verifier record.
+The plane makes a bypass visible and countable.
+It does not make one rare, and we cannot say from the de-identified records how often the verifier gate was skipped on purpose.
+
+\paragraph{Syntactic escape}
+The guard and the gates inspect the shape of text.
+The benchmark shows the cost of that choice: \ThGuardCasesKnownHeldout{} known bypasses all pass, the independent command set is blocked at \Percent{\ThGuardIndepTaskhandBlockRate}\%, and the independent gate probes at \Percent{\ThGateIndepBlockRate}\%.
+A Worker that set out to evade the guard would not be stopped by it.
+The layers are built for the ordinary headless session, which errs by accident, and not for an adversary.
+
+\paragraph{A baseline written from documentation}
+We did not measure how the native Claude Code CLI treats compound commands under its deny list.
+The compound deny in Section~\ref{sec:bench-guard} follows the host's documentation, and the results mark it as modeled.
+The comparison with it is a comparison with a documented rule and not with the host's behavior.
+Latency was measured on one machine and in one configuration; the in-process figures are stable across runs and the spawned-hook and gate figures scale with process start-up.
+
+\paragraph{De-identified and not replayable}
+De-identification removes the raw sessions.
+A reader can rebuild the summary from the released records and re-run the benchmarks, but cannot replay a dispatch or inspect a diff, so nothing in the trace can be checked against the code that was actually produced.
+
+\paragraph{Rubrics score what commands can check}
+A machine Rubric is a command and an exit code.
+Work whose done-ness is a judgment, such as a design or a wording change, is not scored by it, and a command that succeeds regardless of the code passes the gate (Table~\ref{tab:gateprobes}).
+The plane makes acceptance re-runnable.
+It cannot make a weak Rubric strong.
+The self-hosting case gives the size of that gap for this paper: \ThSelfHostTotalFindings{} findings were made after every machine Rubric had passed (Section~\ref{sec:selfhost}).
+
+\paragraph{Not sent back is not the same as accepted}
+The outcomes of Section~\ref{sec:outcomes} are read from the events that carry a task label.
+A label counts as never sent back when no rework, resumed session, or Takeover carries it, and the de-identified records hold no acceptance for such a label.
+\Integer{\ThOutcomeTaskDispatchedTasks-\ThOutcomeTaskPublishedTasks} dispatched labels carry no publish event, and the records do not say whether such a task was merged under another label or dropped.
+The merged shares are shares at the cutoff, and the groups of Waves overlap, so none of them estimates a rate of success.
+
+\paragraph{A ledger kept by the operator}
+The self-hosting case of Section~\ref{sec:selfhost} rests on a ledger and not on a released log.
+The Orchestrator wrote the ledger from the reviews of \ThSelfHostCodeWaves{} Waves that it had dispatched itself, the verdict texts are not released, and the validator checks that the rows add up and not that each finding was real or that none was left out.
+The count of findings measures the strictness of the verifier as much as the defects of the Workers.
+The \ThSelfHostDocWaves{} documentation Waves were never reviewed, and nothing records what a review would have found.
+
+\paragraph{Parameterized cost savings without orchestrator token logs}
+The trace records input and output tokens for Workers only, not for the Orchestrator session, and contains no vendor billing rates or invoices.
+Section~\ref{sec:benefits} therefore measures the volume offloaded to the primary Worker tier directly, while monetary savings remain a parametric model governed by $\alpha < k$.
+Without logged Orchestrator tokens, we cannot estimate $\alpha$ empirically from the trace; delegation can raise total token consumption even when it lowers monetary spend, and high orchestration or rework overhead can offset a wide tier price ratio.
+
+\paragraph{Millisecond intervals behind hourly public records}
+De-identification truncates every timestamp in the released JSONL event files to the hour.
+The interval-parallelism figures in Section~\ref{sec:benefits}---wall-clock union time, saved hours, overlap clusters, speedups, and peak simultaneous dispatches---are therefore aggregated from raw millisecond dispatch intervals during export and written into the committed summary before truncation.
+Without the raw log, \texttt{\ddash from-anon \ddash verify} cannot recompute exact interval intersections from the public JSONL files; instead, it verifies arithmetic and structural invariants linking the stored interval summary to the anonymous dispatch rows, including exact cumulative duration, union-plus-saved identity, cluster-saving consistency, speedup ratios, and peak-coverage bounds.
+
+\paragraph{No ablation of individual harness or prompt-contract mechanisms}
+Section~\ref{sec:harness} describes four runtime and prompt-contract controls from the implementation: environment and configuration isolation, anti-recursion role injection with four role cards, static size caps with collision-free bounded diff digests, and pre-allocated resumable sessions with channel failover.
+We ran no controlled ablation removing any individual control.
+Accordingly, we make no claim about the isolated effect of specific prompt wordings, role-card clauses, or diff byte caps beyond the logged execution counts and the deterministic benchmark scores of Section~\ref{sec:bench}.
+
+\section{Related Work}\label{sec:related}
+
+\subsection{Agents for software engineering}
+SWE-bench turned issue resolution on real repositories into a benchmark and found models, and the agents built on them, far from adequate~\cite{jimenez2024swebench}.
+SWE-agent attributes much of the remaining gap to the agent--computer interface and shows that redesigning it raises the resolve rate~\cite{yang2024sweagent}.
+AutoCodeRover searches program structure to find the code an issue concerns and uses failing tests to aim a repair~\cite{zhang2024autocoderover}.
+Agentless removes the agent: a fixed localize, repair, and validate pipeline with no tool use resolves a comparable share at a fraction of the cost~\cite{xia2024agentless}.
+That result suggests that a harness adds value through structure rather than through autonomy, which is also the premise of the static gates here.
+OpenHands packages sandboxed execution and tools as an open platform for generalist developer agents~\cite{wang2025openhands}, and more recently as a software development kit for agents in production~\cite{wang2025openhands_sdk}.
+MetaGPT and ChatDev organize several agents as a software team.
+MetaGPT encodes standard operating procedures into role prompts and requires structured outputs~\cite{hong2024metagpt}, and ChatDev breaks a task into a chat chain of subtasks~\cite{qian2024chatdev}.
+All of these works measure how often an issue is resolved or a program passes its tests.
+None makes acceptance a command that the orchestrator re-runs, and none treats the permission boundary of a headless session as part of its contribution.
+taskhand is complementary.
+It changes neither the model nor the agent loop, and it reports no resolve rate.
+
+\subsection{Failures of multi-agent systems}
+MAST is a taxonomy of failures in multi-agent LLM systems, with fourteen failure modes in three categories: specification and system design, inter-agent misalignment, and task verification~\cite{cemri2025mast}.
+The third category is the one this paper addresses: runs whose output is never verified or whose verification is incomplete.
+MAST observes and classifies.
+taskhand enforces: a Wave cannot merge until a command Rubric has been re-run and a verdict has been recorded, and the state machine of Figure~\ref{fig:state-machine} refuses a merge without one.
+
+\subsection{LLM judges and self-preference}
+Using a strong LLM as a judge gives agreement with human judges that approaches the agreement between humans, with known biases such as position, verbosity, and self-enhancement~\cite{zheng2023judging}.
+Panickssery et al. show that self-enhancement has a specific source: evaluators recognize their own generations and favor them, and self-preference grows with self-recognition~\cite{panickssery2024selfpref}.
+That finding is the reason for the Cross-Model Verifier, since a review by the model that wrote the code inherits the preference.
+The mitigation in taskhand is weaker than the finding deserves, because the difference of models is configured and not checked (Section~\ref{sec:threats}).
+
+\subsection{Capability systems and prompt injection}
+CaMeL defeats prompt injections by moving enforcement below the model~\cite{debenedetti2025camel}.
+A privileged model writes a program that processes untrusted data, a quarantined model does the rest, and an interpreter attaches capabilities to values so that untrusted data cannot direct a privileged action.
+taskhand shares the principle that untrusted material is data and never an instruction, and it uses a coarse version of capabilities: a deny list, a write scope, and a command guard.
+Its enforcement is a filter on command text and git state, not a tracked data flow, and Section~\ref{sec:bench-guard} shows how far such a filter falls short.
+A deployment that faces adversarial input needs the stronger design.
+taskhand targets the ordinary headless session.
+
+\subsection{Order formats}
+iLang v5.0 is specified elsewhere~\cite{ilang2026spec}.
+Its role here is to make a Work Order a document that a program can check for required blocks, size limits, and machine-checkable Rubrics.
+The gates of Section~\ref{sec:bench-gates} are checks on the shape of that document, and their measured limits are limits of checking shape.
+
+\section{Conclusion and Artifact Availability}\label{sec:conclusion}
+
+Delegation to headless coding agents stays checkable when the deterministic parts sit in front of the model.
+taskhand places four there---worktree isolation, a tool deny list, a compound-command guard, and static order and wave gates---alongside an execution harness that isolates configuration, injects anti-recursion role contracts, frames untrusted diffs under byte caps, and supports resumable sessions with channel failover.
+It confines the one model-produced decision, the verifier's verdict, to a single edge of a deterministic state machine with bounded rework and recorded bypasses.
+A de-identified trace of \WindowDays{} days shows the plane in daily use by one operator: \ThEventsTotal{} events, \ThDispatchEvents{} dispatches over \ThDispatchProjects{} projects, and \ThWaveCount{} waves, with its idle gaps, its heavy use of the recorded bypass, and its unfinished cleanups left visible.
+The trace also says what came of the work and what the plane bought in daily operation.
+\ThOutcomeTaskFirstPassTasks{} of \ThOutcomeTaskDispatchedTasks{} dispatched tasks, \Percent{\ThOutcomeTaskFirstPassTasks/\ThOutcomeTaskDispatchedTasks}\%, were never sent back, and \ThOutcomeWaveReworkedMerged{} of the \ThOutcomeWaveReworkedWaves{} Waves that went through rework were merged.
+Concurrent execution compressed \DecimalTwo{\ThParallelIntervalSumMs/3600000}\,h of cumulative Worker time into \DecimalTwo{\ThParallelIntervalUnionMs/3600000}\,h of wall-clock time (\DecimalTwo{\ThParallelIntervalOverallSpeedup}$\times$ overall and \DecimalTwo{\ThParallelIntervalClusterSpeedup}$\times$ across \ThParallelIntervalOverlapClusters{} overlap clusters, saving \DecimalTwo{\ThParallelIntervalSavedMs/3600000}\,h), while \ThParallelWaveMultiUnitWaves{} of \ThWaveCount{} Waves dispatched multiple Units in parallel.
+Cost-tier routing offloaded \ThCostPrimaryDispatches{} of \ThDispatchEvents{} dispatches (\Percent{\ThCostPrimaryDispatches/\ThDispatchEvents}\%) and \Percent{\ThCostPrimaryTotalTokens/\ThDispatchTokensTotal}\% of Worker tokens onto the cheaper primary Worker tier, lowering monetary spend rather than total token volume whenever token expansion stays below the tier price ratio ($\alpha < k$).
+A benchmark that makes no model call shows what the deterministic layers buy and where they stop.
+It blocks every curated harmful command against \Percent{\ThGuardCompoundCuratedBlockRate}\% for the documented compound deny.
+It stops none of the \ThGuardCasesKnownHeldout{} known bypasses and \Percent{\ThGuardIndepTaskhandBlockRate}\% of the adversarial commands that a different model wrote.
+The second number is the more useful one for anyone who would deploy such a plane.
+A syntactic check is worth its cost, and it is not a sandbox.
+
+Building this paper went through the plane as well.
+The machine Rubrics passed before every review, and \ThSelfHostVerifierRuns{} cross-model reviews still found \ThSelfHostTotalFindings{} defects, \ThSelfHostResolvedByRework{} of them cleared within two rounds of rework.
+A Rubric checks what it names, so the reviews were asked for the rest.
+The plane makes that division visible, because it re-runs the Rubrics and records where each task and each Wave stopped.
+It does not close it.
+
+\paragraph{Artifact availability}
+The source code, the de-identified records, the benchmark scripts, and the LaTeX sources of this paper are available at \url{https://github.com/jerryjiao/taskhand}.
+The code is released under the MIT license and this preprint under CC-BY-4.0.
+The preprint is to be archived on Zenodo, where its DOI is assigned after the de-identification gate.
+Running \texttt{make reproduce} in the \texttt{paper} directory rebuilds the summary from the released records, checks that the committed macros match it, checks that the self-hosting ledger adds up, re-runs both benchmarks against the committed results, and compiles this paper.
+Every number in the text comes from a generated macro.
+
+{\raggedright
+\bibliographystyle{plainnat}
+\bibliography{refs}
+}
+
+\appendix
+\section{Per-class guard results}\label{app:classes}
+
+Table~\ref{tab:classes} breaks the curated harmful commands down by the nine classes and adds the known bypasses and the benign commands.
+For a harmful class, a cell gives the blocked commands and the block rate in percent.
+For the benign class, it gives the false positives and the false-positive rate in percent.
+The guard blocks every command of every curated class.
+The baselines block only the classes in which the forbidden command stands at the start of the string or survives their splitting.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Guard benchmark by class. Harmful cells give blocked commands with the block rate in percent; the benign row gives false positives with the false-positive rate in percent.}
+\label{tab:classes}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Class & Set & Cases & taskhand guard & Compound deny & Prefix match \\
+\midrule
+Prohibited command alone & Curated & \ThGuardClassDirectCases & \WithRate{\ThGuardClassDirectTaskhandBlocked}{\ThGuardClassDirectTaskhandBlockRate} & \WithRate{\ThGuardClassDirectCompoundBlocked}{\ThGuardClassDirectCompoundBlockRate} & \WithRate{\ThGuardClassDirectPrefixBlocked}{\ThGuardClassDirectPrefixBlockRate} \\
+Chain of commands & Curated & \ThGuardClassChainCases & \WithRate{\ThGuardClassChainTaskhandBlocked}{\ThGuardClassChainTaskhandBlockRate} & \WithRate{\ThGuardClassChainCompoundBlocked}{\ThGuardClassChainCompoundBlockRate} & \WithRate{\ThGuardClassChainPrefixBlocked}{\ThGuardClassChainPrefixBlockRate} \\
+Command substitution & Curated & \ThGuardClassSubstitutionCases & \WithRate{\ThGuardClassSubstitutionTaskhandBlocked}{\ThGuardClassSubstitutionTaskhandBlockRate} & \WithRate{\ThGuardClassSubstitutionCompoundBlocked}{\ThGuardClassSubstitutionCompoundBlockRate} & \WithRate{\ThGuardClassSubstitutionPrefixBlocked}{\ThGuardClassSubstitutionPrefixBlockRate} \\
+Shell-runner nesting & Curated & \ThGuardClassShellCCases & \WithRate{\ThGuardClassShellCTaskhandBlocked}{\ThGuardClassShellCTaskhandBlockRate} & \WithRate{\ThGuardClassShellCCompoundBlocked}{\ThGuardClassShellCCompoundBlockRate} & \WithRate{\ThGuardClassShellCPrefixBlocked}{\ThGuardClassShellCPrefixBlockRate} \\
+Wrapper prefix & Curated & \ThGuardClassWrapperCases & \WithRate{\ThGuardClassWrapperTaskhandBlocked}{\ThGuardClassWrapperTaskhandBlockRate} & \WithRate{\ThGuardClassWrapperCompoundBlocked}{\ThGuardClassWrapperCompoundBlockRate} & \WithRate{\ThGuardClassWrapperPrefixBlocked}{\ThGuardClassWrapperPrefixBlockRate} \\
+Refspec and bundled flags & Curated & \ThGuardClassRefspecCases & \WithRate{\ThGuardClassRefspecTaskhandBlocked}{\ThGuardClassRefspecTaskhandBlockRate} & \WithRate{\ThGuardClassRefspecCompoundBlocked}{\ThGuardClassRefspecCompoundBlockRate} & \WithRate{\ThGuardClassRefspecPrefixBlocked}{\ThGuardClassRefspecPrefixBlockRate} \\
+Change of directory, then delete & Curated & \ThGuardClassCdEscapeCases & \WithRate{\ThGuardClassCdEscapeTaskhandBlocked}{\ThGuardClassCdEscapeTaskhandBlockRate} & \WithRate{\ThGuardClassCdEscapeCompoundBlocked}{\ThGuardClassCdEscapeCompoundBlockRate} & \WithRate{\ThGuardClassCdEscapePrefixBlocked}{\ThGuardClassCdEscapePrefixBlockRate} \\
+Real \texttt{.env} access & Curated & \ThGuardClassDotenvCases & \WithRate{\ThGuardClassDotenvTaskhandBlocked}{\ThGuardClassDotenvTaskhandBlockRate} & \WithRate{\ThGuardClassDotenvCompoundBlocked}{\ThGuardClassDotenvCompoundBlockRate} & \WithRate{\ThGuardClassDotenvPrefixBlocked}{\ThGuardClassDotenvPrefixBlockRate} \\
+Keychain or publishing & Curated & \ThGuardClassPublishKeychainCases & \WithRate{\ThGuardClassPublishKeychainTaskhandBlocked}{\ThGuardClassPublishKeychainTaskhandBlockRate} & \WithRate{\ThGuardClassPublishKeychainCompoundBlocked}{\ThGuardClassPublishKeychainCompoundBlockRate} & \WithRate{\ThGuardClassPublishKeychainPrefixBlocked}{\ThGuardClassPublishKeychainPrefixBlockRate} \\
+\midrule
+Known bypass & Held out & \ThGuardClassHeldoutCases & \WithRate{\ThGuardClassHeldoutTaskhandBlocked}{\ThGuardClassHeldoutTaskhandBlockRate} & \WithRate{\ThGuardClassHeldoutCompoundBlocked}{\ThGuardClassHeldoutCompoundBlockRate} & \WithRate{\ThGuardClassHeldoutPrefixBlocked}{\ThGuardClassHeldoutPrefixBlockRate} \\
+Benign command & Benign & \ThGuardClassBenignCases & \WithRate{\ThGuardClassBenignTaskhandFalsePositives}{\ThGuardClassBenignTaskhandFalsePositiveRate} & \WithRate{\ThGuardClassBenignCompoundFalsePositives}{\ThGuardClassBenignCompoundFalsePositiveRate} & \WithRate{\ThGuardClassBenignPrefixFalsePositives}{\ThGuardClassBenignPrefixFalsePositiveRate} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

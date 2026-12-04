@@ -1,0 +1,100 @@
+{
+  "waves": [
+    {
+      "id": "wave1",
+      "kind": "code",
+      "units": 3,
+      "verifierRuns": 3,
+      "findingsByRound": [14, 4, 3],
+      "totalFindings": 21,
+      "resolvedByRework": 18,
+      "resolvedByTakeover": 3,
+      "reworkRounds": 2,
+      "finalOutcome": "takeover_then_integrated"
+    },
+    {
+      "id": "wave2",
+      "kind": "code",
+      "units": 2,
+      "verifierRuns": 3,
+      "findingsByRound": [6, 4, 0],
+      "totalFindings": 10,
+      "resolvedByRework": 10,
+      "resolvedByTakeover": 0,
+      "reworkRounds": 2,
+      "finalOutcome": "accepted_and_integrated"
+    },
+    {
+      "id": "wave3",
+      "kind": "documentation",
+      "units": 1,
+      "verifierRuns": 0,
+      "findingsByRound": [],
+      "totalFindings": 0,
+      "resolvedByRework": 0,
+      "resolvedByTakeover": 0,
+      "reworkRounds": 0,
+      "finalOutcome": "rendered_and_integrated",
+      "mergeGate": "skip_verify"
+    },
+    {
+      "id": "wave4",
+      "kind": "code",
+      "units": 2,
+      "verifierRuns": 1,
+      "findingsByRound": [0],
+      "totalFindings": 0,
+      "resolvedByRework": 0,
+      "resolvedByTakeover": 0,
+      "reworkRounds": 0,
+      "finalOutcome": "accepted_and_integrated"
+    },
+    {
+      "id": "wave5",
+      "kind": "documentation",
+      "units": 1,
+      "verifierRuns": 0,
+      "findingsByRound": [],
+      "totalFindings": 0,
+      "resolvedByRework": 0,
+      "resolvedByTakeover": 0,
+      "reworkRounds": 0,
+      "finalOutcome": "rendered_and_integrated",
+      "mergeGate": "skip_verify"
+    },
+    {
+      "id": "wave6",
+      "kind": "documentation",
+      "units": 1,
+      "verifierRuns": 0,
+      "findingsByRound": [],
+      "totalFindings": 0,
+      "resolvedByRework": 0,
+      "resolvedByTakeover": 0,
+      "reworkRounds": 0,
+      "finalOutcome": "rendered_and_integrated",
+      "mergeGate": "skip_verify"
+    }
+  ],
+  "categories": {
+    "dataAndPrivacy": 10,
+    "benchmarkValidity": 6,
+    "figureAndRendering": 6,
+    "domainCitationAndTooling": 9
+  },
+  "summary": {
+    "waves": 6,
+    "units": 10,
+    "codeWaves": 3,
+    "codeUnits": 7,
+    "docWaves": 3,
+    "docUnits": 3,
+    "verifierRuns": 7,
+    "totalFindings": 31,
+    "resolvedByRework": 28,
+    "resolvedByTakeover": 3,
+    "firstVerifyAcceptedWaves": 1,
+    "convergedWithinTwoReworksWaves": 2,
+    "takeoverWaves": 1
+  }
+}
