@@ -2,6 +2,8 @@
 
 本文件是预印本 *Taskhand: A Deterministic Control Plane for Delegated Coding Work, with a 47-Day De-identified Production Study*（2026 年 12 月 2 日，28 页）的中文导读。导读按论文第 1–8 节顺序梳理核心内容，数字与 `data/*.json` 和 `main.tex` 逐项一致。正文以英文预印本为准。
 
+预印本已在 Zenodo 发布：<https://zenodo.org/records/24833066>。版本 DOI <https://doi.org/10.5281/zenodo.24833066>，概念 DOI（全部版本）<https://doi.org/10.5281/zenodo.24833065>。
+
 一句话核心主张：taskhand 把四层不调用模型的确定性检查放在模型调用之前——工作树隔离、工具拒绝列表、命令护栏、工作单与波次静态门禁；执行者的证据行只是提议，验收是编排者重跑一条命令，跨模型核验者的裁决只是确定性状态机上的一条边。这使委托保持可检查；它不使委托变得安全，论文把限度和主张并排放置。
 
 taskhand 的定位：它不是模型，不报告议题解决率，也不是沙箱；它是一组无第三方依赖的 Node.js 脚本，面向普通无头编码代理会话的意外差错，不针对故意绕过。阅读约需一小时。
@@ -240,4 +242,4 @@ make reproduce
 
 ## 许可
 
-预印本文本以 CC-BY-4.0 许可发布；本仓库代码以 MIT 许可发布。
+预印本文本以 CC-BY-4.0 许可发布；本仓库代码以 MIT 许可发布。预印本已归档在 Zenodo：记录页 <https://zenodo.org/records/24833066>，版本 DOI <https://doi.org/10.5281/zenodo.24833066>，概念 DOI <https://doi.org/10.5281/zenodo.24833065>。

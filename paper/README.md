@@ -6,6 +6,13 @@ Source files for *Taskhand: A Deterministic Control Plane for Delegated Coding W
 
 Text is licensed under CC-BY-4.0. Code in this repository is licensed under the MIT License.
 
+## Preprint
+
+Published on Zenodo: <https://zenodo.org/records/24833066>
+
+- Version DOI: <https://doi.org/10.5281/zenodo.24833066>
+- Concept DOI (all versions): <https://doi.org/10.5281/zenodo.24833065>
+
 ## Requirements
 
 - Node.js 22 or newer
@@ -66,3 +73,7 @@ make clean
 - `figures/` — four TikZ figures (`fig-architecture.tex`, `fig-state-machine.tex`, `fig-guard-eval.tex`, `fig-telemetry.tex`)
 - `data/` — de-identified trace files and benchmark results
 - `scripts/` — telemetry export, self-hosting ledger check, macro generator, and deterministic benchmarks
+
+## Archiving
+
+The preprint is archived on Zenodo under CC-BY-4.0: record <https://zenodo.org/records/24833066>, version DOI <https://doi.org/10.5281/zenodo.24833066>, concept DOI <https://doi.org/10.5281/zenodo.24833065>.
