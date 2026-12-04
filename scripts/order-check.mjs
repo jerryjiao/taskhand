@@ -120,14 +120,16 @@ function collectScope(fileEntries, repoRoot, largeFileLines) {
     const path = resolve(root, entry);
     if (!insideRoot(path)) continue;
     let info;
+    let content;
     try {
       info = statSync(path);
+      if (info.isFile()) content = readFileSync(path, "utf8");
     } catch {
       continue;
     }
     if (info.isDirectory()) directoryEntries.push(entry);
-    else if (info.isFile()) {
-      const lines = countLines(readFileSync(path, "utf8"));
+    else if (content !== undefined) {
+      const lines = countLines(content);
       if (lines > largeFileLines) largeFiles.push({ path: entry, lines });
     }
   }

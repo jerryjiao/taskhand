@@ -172,6 +172,22 @@ test("checkDiffNoComments passes clean diffs and empty file lists", () => {
   });
 });
 
+test("checkDiffNoComments counts added body lines that look like diff headers", () => {
+  withTempRepo((repo) => {
+    writeFileSync(join(repo, "a.mjs"), "export const x = 1;\n");
+    const base = commitAll(repo, "base");
+    writeFileSync(
+      join(repo, "a.mjs"),
+      ["export const x = 1;", "++ not a header", "+++ also not a header", "// real comment", ""].join("\n"),
+    );
+    const head = commitAll(repo, "head");
+
+    const result = checkDiffNoComments(repo, base, head, ["a.mjs"]);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.violations.map((v) => [v.file, v.line, v.kind]), [["a.mjs", 4, "line"]]);
+  });
+});
+
 test("checkDiffNoComments flags tail comments after regex literals and nested templates", () => {
   withTempRepo((repo) => {
     writeFileSync(join(repo, "a.mjs"), "export const x = 1;\n");

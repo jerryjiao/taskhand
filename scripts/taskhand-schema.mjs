@@ -9,32 +9,10 @@ export const MAX_EXTENDED_FILES = 6;
 export const MIN_SINGLE_UNIT_NOTE_CHARS = 6;
 
 const PLAN_FIELDS = Object.freeze(["planId", "date", "repo", "waves"]);
-const WAVE_FIELDS = Object.freeze([
-  "id",
-  "dependsOn",
-  "postCheck",
-  "singleUnitReason",
-  "singleUnitNote",
-  "units",
-]);
+const WAVE_FIELDS = Object.freeze(["id", "dependsOn", "postCheck", "singleUnitReason", "singleUnitNote", "units"]);
 const UNIT_FIELDS = Object.freeze([
-  "id",
-  "title",
-  "role",
-  "hard",
-  "target",
-  "why",
-  "writeFiles",
-  "readFiles",
-  "inspectFiles",
-  "allowEmptyDiff",
-  "requirements",
-  "rubrics",
-  "syncArtifacts",
-  "dimensions",
-  "model",
-  "extraFilesReason",
-  "reworkRound",
+  "id", "title", "role", "hard", "target", "why", "writeFiles", "readFiles", "inspectFiles",
+  "allowEmptyDiff", "requirements", "rubrics", "syncArtifacts", "dimensions", "model", "extraFilesReason", "reworkRound",
 ]);
 export const SINGLE_UNIT_REASONS = Object.freeze(["wave0-contract", "release-merge", "micro-fix", "serial-dep"]);
 export const SINGLE_UNIT_REASON_SEMANTICS = Object.freeze({
@@ -109,34 +87,22 @@ const CLI_NOTE_KINDS = Object.freeze(["exception", "takeover", "rework", "publis
 
 const COMMENTABLE_EXTS = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".css"]);
 const DIRECTIVE_PATTERNS = [
-  /^\s*#!/,
-  /^\s*eslint(?:-disable(?:-next-line|-line)?|-enable)?(?:\s|$)/i,
-  /^\s*@ts-(?:expect-error|ignore|nocheck|check)(?:\s|$|:)/,
-  /(?:^|\s)noqa(?::|\s|$)/i,
-  /\bSPDX-[A-Za-z0-9-]+\s*:/i,
-  /@license\b/i,
+  /^\s*#!/, /^\s*eslint(?:-disable(?:-next-line|-line)?|-enable)?(?:\s|$)/i,
+  /^\s*@ts-(?:expect-error|ignore|nocheck|check)(?:\s|$|:)/, /(?:^|\s)noqa(?::|\s|$)/i,
+  /\bSPDX-[A-Za-z0-9-]+\s*:/i, /@license\b/i,
   /^\s*(?:license\b|licensed\s+under\b|copyright\b|(?:mit|apache|bsd|isc|gpl|lgpl|mpl)\s+license\b)/i,
 ];
-const HUNK_RE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 export function buildWaveSchema() {
   return {
-    planFields: [...PLAN_FIELDS],
-    waveFields: [...WAVE_FIELDS],
-    unitFields: [...UNIT_FIELDS],
-    singleUnitReasons: [...SINGLE_UNIT_REASONS],
-    singleUnitReasonSemantics: { ...SINGLE_UNIT_REASON_SEMANTICS },
-    example: structuredClone(EXAMPLE_PLAN),
-    roles: [...CANONICAL_ROLES],
-    roleAliases: { ...ROLE_ALIASES },
+    planFields: [...PLAN_FIELDS], waveFields: [...WAVE_FIELDS], unitFields: [...UNIT_FIELDS],
+    singleUnitReasons: [...SINGLE_UNIT_REASONS], singleUnitReasonSemantics: { ...SINGLE_UNIT_REASON_SEMANTICS },
+    example: structuredClone(EXAMPLE_PLAN), roles: [...CANONICAL_ROLES], roleAliases: { ...ROLE_ALIASES },
     commands: { wave: [...WAVE_COMMANDS], cli: [...CLI_COMMANDS], noteKinds: [...CLI_NOTE_KINDS] },
     limits: {
-      maxWaveUnits: MAX_WAVE_UNITS,
-      maxExtendedFiles: MAX_EXTENDED_FILES,
-      maxRequirements: MAX_REQUIREMENTS,
-      maxFiles: MAX_FILES,
-      minChecks: MIN_CHECKS,
-      largeFileLines: DEFAULT_LARGE_FILE_LINES,
+      maxWaveUnits: MAX_WAVE_UNITS, maxExtendedFiles: MAX_EXTENDED_FILES, maxRequirements: MAX_REQUIREMENTS,
+      maxFiles: MAX_FILES, minChecks: MIN_CHECKS, largeFileLines: DEFAULT_LARGE_FILE_LINES,
       minSingleUnitNoteChars: MIN_SINGLE_UNIT_NOTE_CHARS,
     },
   };
@@ -198,20 +164,8 @@ function isDirective(body) {
 }
 
 const REGEX_PRECEDING_KEYWORDS = new Set([
-  "return",
-  "typeof",
-  "instanceof",
-  "in",
-  "of",
-  "new",
-  "delete",
-  "void",
-  "throw",
-  "case",
-  "do",
-  "else",
-  "yield",
-  "await",
+  "return", "typeof", "instanceof", "in", "of", "new", "delete", "void",
+  "throw", "case", "do", "else", "yield", "await",
 ]);
 
 function regexAllowed(line, index, prev) {
@@ -232,8 +186,24 @@ function collectAddedLinesByFile(diffOutput) {
   const byFile = new Map();
   let file = null;
   let newLine = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
 
   for (const raw of diffOutput.split("\n")) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (raw.startsWith("+")) {
+        if (file) byFile.get(file).add(newLine);
+        newLine += 1;
+        newLeft -= 1;
+      } else if (raw.startsWith("-")) {
+        oldLeft -= 1;
+      } else if (raw.startsWith(" ")) {
+        newLine += 1;
+        oldLeft -= 1;
+        newLeft -= 1;
+      }
+      continue;
+    }
     if (raw.startsWith("diff --git ")) {
       file = null;
       continue;
@@ -247,13 +217,9 @@ function collectAddedLinesByFile(diffOutput) {
     if (raw.startsWith("--- ")) continue;
     const hunk = HUNK_RE.exec(raw);
     if (hunk) {
-      newLine = Number(hunk[1]);
-      continue;
-    }
-    if (!file) continue;
-    if (raw.startsWith("+")) {
-      byFile.get(file).add(newLine);
-      newLine += 1;
+      oldLeft = hunk[2] === undefined ? 1 : Number(hunk[2]);
+      newLeft = hunk[4] === undefined ? 1 : Number(hunk[4]);
+      newLine = Number(hunk[3]);
     }
   }
   return byFile;

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -300,6 +300,27 @@ test("scope checks ignore paths outside the repo root and missing entries", () =
     assert.equal(r.stats.hasDirectoryScope, false);
     assert.deepEqual(r.warnings, []);
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an unreadable file is skipped without failing the order", () => {
+  const dir = mkdtempSync(join(tmpdir(), "order-check-unreadable-"));
+  const locked = join(dir, "locked.mjs");
+  try {
+    writeFileSync(locked, "x\n".repeat(501));
+    chmodSync(locked, 0o000);
+    const file = join(dir, "order.md");
+    writeFileSync(file, ILANG_OK.replace("  - src/a.mjs", "  - locked.mjs"));
+    const r = checkOrder(ILANG_OK.replace("  - src/a.mjs", "  - locked.mjs"), { ...noLint, repoRoot: dir });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.stats.largeFiles, []);
+    assert.deepEqual(r.warnings, []);
+    const cli = runCli([file, "--repo", dir]);
+    assert.equal(cli.status, 0);
+    assert.equal(JSON.parse(cli.stdout).ok, true);
+  } finally {
+    chmodSync(locked, 0o600);
     rmSync(dir, { recursive: true, force: true });
   }
 });
