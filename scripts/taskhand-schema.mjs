@@ -140,7 +140,15 @@ export function buildOrderTemplate({ planId = "sample-task", date = new Date().t
 export function buildWaveHelp(schema = buildWaveSchema()) {
   const verbs = ["schema", "template", "help", ...schema.commands.wave];
   return [
-    `taskhand-wave: ${verbs.join("|")} --plan <wave-plan.json> [--wave <id>] [--units <id1,id2>]`,
+    `taskhand-wave: ${verbs.join("|")} --plan <wave-plan.json> [--wave <id>]`,
+    "state: TASKHAND_HOME (default ~/.taskhand); wave state in $TASKHAND_HOME/waves, worktrees in $TASKHAND_HOME/wt",
+    "check: --plan --wave --out-dir",
+    "dispatch: --plan --wave --out-dir --base --dry-run --force --timeout-min",
+    "verify: --plan --wave --out-dir --base --timeout-min --prepare --verdict --verdict-file --commits",
+    "rework: --plan --wave --out-dir --base --timeout-min",
+    "record: --plan --wave --out-dir --base --backend --units --task-ids --rework",
+    "integrate: --plan --wave --out-dir --base --commits --timeout-min --skip-verify --no-cleanup",
+    "status: --plan --wave --out-dir",
     `plan: ${schema.planFields.join(",")}`,
     `wave: ${schema.waveFields.join(",")}`,
     `unit: ${schema.unitFields.join(",")}`,

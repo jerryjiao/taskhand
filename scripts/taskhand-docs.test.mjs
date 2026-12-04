@@ -4,6 +4,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { buildWaveHelp } from "./taskhand-schema.mjs";
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL = readFileSync(join(ROOT, "SKILL.md"), "utf8");
 const ROLES = join(ROOT, "roles");
@@ -33,4 +35,15 @@ test("SKILL.md points at the help, schema and template surfaces of both CLIs", (
     "node scripts/taskhand-wave.mjs schema",
     "node scripts/taskhand-wave.mjs template",
   ]) assert.ok(SKILL.includes(pointer), pointer);
+});
+
+test("wave help lists every real CLI option and the state directory", () => {
+  const help = buildWaveHelp();
+  for (const option of [
+    "--units", "--commits", "--base", "--task-ids", "--backend", "--rework", "--dry-run",
+    "--force", "--timeout-min", "--prepare", "--verdict", "--verdict-file", "--skip-verify",
+    "--no-cleanup", "--out-dir",
+  ]) assert.ok(help.includes(option), option);
+  assert.ok(help.includes("TASKHAND_HOME"));
+  assert.ok(help.includes("~/.taskhand"));
 });
