@@ -248,6 +248,7 @@ test("dispatchWave creates isolated worktrees, passes env-configured models, and
   try {
     const plan = samplePlan({ repo });
     plan.waves[1].units[2].hard = true;
+    plan.waves[1].allowMixedSpeedReason = "the hard unit deliberately runs on the strong model";
     const planFile = join(root, "plan.json");
     writeFileSync(planFile, JSON.stringify(plan, null, 2));
     const stateDir = join(root, "state");
@@ -303,6 +304,8 @@ test("dispatchWave dry-run reports env-routed models for scout, verifier, releas
       waves: [
         {
           id: "w1",
+          allowMixedSpeedReason: "the verifier and hard units deliberately run on slow models",
+          balanceOverrideReason: "the read-only audit scans a whole directory",
           units: [
             readonlyUnit("scout", "scout", "Scout the contract"),
             readonlyUnit("audit", "verifier", "Audit the contract"),
@@ -1595,7 +1598,11 @@ test("validatePlan skipWaveIds skips a history wave's unit checks but keeps glob
   assert.match(validatePlan(extended, { lint: noLint }).problems.join("\n"), /Files has 5 entries, over the limit of 4/);
   const withReason = {
     ...extended,
-    waves: [{ ...extended.waves[0], units: [{ ...extended.waves[0].units[0], extraFilesReason: "five files share one contract" }, extended.waves[0].units[1]] }],
+    waves: [{
+      ...extended.waves[0],
+      balanceOverrideReason: "the core unit legitimately spans five files",
+      units: [{ ...extended.waves[0].units[0], extraFilesReason: "five files share one contract" }, extended.waves[0].units[1]],
+    }],
   };
   assert.equal(validatePlan(withReason, { lint: noLint }).ok, true);
   const shortReason = {

@@ -7,13 +7,34 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "n
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { checkOrder } from "./order-check.mjs";
+import { analyzeWaveBalance } from "./taskhand-balance.mjs";
+import {
+  checkDependenciesSatisfied,
+  mergePartialIntegrationState,
+  resolveWaveDependencies,
+  selectPendingUnits,
+} from "./taskhand-dag.mjs";
 import { dispatch as runCliDispatch } from "./taskhand.mjs";
 import { ALL_ROLES, ROLE_ALIASES, loadRoleCard, resolveUnitModel } from "./taskhand-roles.mjs";
-import { collectWaveDiffDigest, compileVerifyOrder, parseVerdict, resolveReworkTargets } from "./taskhand-verify.mjs";
+import {
+  MAX_EXTENDED_FILES,
+  MAX_WAVE_UNITS,
+  SINGLE_UNIT_REASONS as SCHEMA_SINGLE_UNIT_REASONS,
+  buildOrderTemplate,
+  buildWaveHelp,
+  buildWaveSchema,
+  checkDiffNoComments,
+} from "./taskhand-schema.mjs";
+import {
+  auditVerdictEvidence,
+  collectWaveDiffDigest,
+  compileVerifyOrder,
+  parseVerdict,
+  resolveReworkTargets,
+} from "./taskhand-verify.mjs";
 
-export const MAX_WAVE_UNITS = 5;
-export const MAX_EXTENDED_FILES = 6;
-export const SINGLE_UNIT_REASONS = new Set(["wave0-contract", "release-merge", "micro-fix", "serial-dep"]);
+export { MAX_EXTENDED_FILES, MAX_WAVE_UNITS };
+export const SINGLE_UNIT_REASONS = new Set(SCHEMA_SINGLE_UNIT_REASONS);
 export const ROLES = ALL_ROLES;
 export const MULTI_DIM_SHARD_ROLES = new Set(["scout", "verifier"]);
 
@@ -104,30 +125,6 @@ export function isWithinWriteScope(changedFile, writeFiles) {
   const norm = normalizeRepoRelPath(changedFile);
   if (!norm) return false;
   return writeFiles.some((allowed) => norm === allowed || norm.startsWith(`${allowed}/`));
-}
-
-function detectWaveCycles(waves) {
-  const byId = new Map(waves.map((w) => [w.id, w]));
-  const state = new Map();
-  const cycles = [];
-
-  function visit(id, stack) {
-    const st = state.get(id) ?? 0;
-    if (st === 2) return;
-    if (st === 1) {
-      cycles.push([...stack, id].join(" -> "));
-      return;
-    }
-    state.set(id, 1);
-    const wave = byId.get(id);
-    for (const dep of wave?.dependsOn ?? []) {
-      if (byId.has(dep)) visit(dep, [...stack, id]);
-    }
-    state.set(id, 2);
-  }
-
-  for (const w of waves) visit(w.id, []);
-  return cycles;
 }
 
 export function unitCommitTag(planId, unitId) {
@@ -230,27 +227,67 @@ export function compileUnitOrder(plan, wave, unit) {
   ].join("\n");
 }
 
-export function validatePlan(plan, { lint, outDir, skipWaveIds } = {}) {
+const WEAK_RUBRIC_COMMAND_PATTERNS = [
+  /^node\s+(?:--check|-c)\b/,
+  /^test\s+-[ef]\b/,
+  /^\[\s+-[ef]\b/,
+  /^(?:ls|cat|grep|rg|find|wc|head|tail|stat|file)\b/,
+  /^git\s+(?:diff\s+--quiet|status|ls-files)\b/,
+];
+const BEHAVIOR_RUBRIC_RE =
+  /(?:^|\s)(?:node\s+--test|--test\b|npm\s+(?:run\s+)?test|pnpm\s+(?:run\s+)?test|yarn\s+(?:run\s+)?test|bun\s+test|vitest|jest|mocha|pytest|assert\b)/;
+
+function isWeakRubricCommand(run) {
+  const segments = String(run ?? "")
+    .split(/&&|\|\||;/)
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+  if (segments.length === 0) return false;
+  return segments.every(
+    (segment) => !BEHAVIOR_RUBRIC_RE.test(segment) && WEAK_RUBRIC_COMMAND_PATTERNS.some((pattern) => pattern.test(segment)),
+  );
+}
+
+function weakRubricWarning(unit) {
+  if (!unit || unit.allowEmptyDiff) return null;
+  const commands = (Array.isArray(unit.rubrics) ? unit.rubrics : [])
+    .filter((rubric) => rubric && rubric.check !== "human" && typeof rubric.run === "string" && rubric.run.trim())
+    .map((rubric) => rubric.run.trim());
+  if (commands.length === 0 || !commands.every(isWeakRubricCommand)) return null;
+  return `RUBRIC commands are all syntax, file-existence or read-only checks (${commands.join("; ")}); add a behavior test or assertion command such as node --test`;
+}
+
+export function validatePlan(plan, { lint, outDir, skipWaveIds, repoRoot, integratedUnitsByWave, env } = {}) {
   const problems = [];
+  const warnings = [];
+  const balance = {};
   const skipIds = skipWaveIds instanceof Set ? skipWaveIds : new Set(skipWaveIds ?? []);
+  const integratedByWave =
+    integratedUnitsByWave && typeof integratedUnitsByWave === "object" ? integratedUnitsByWave : {};
+  const modelEnv = env ?? process.env;
   if (!plan || typeof plan !== "object") {
-    return { ok: false, problems: ["the plan must be a JSON object"], compiled: [] };
+    return { ok: false, problems: ["the plan must be a JSON object"], warnings, balance, compiled: [] };
   }
   if (!PLAN_ID_RE.test(String(plan.planId ?? ""))) {
     problems.push("planId is required and may only contain letters, digits, dots, underscores and hyphens (length 2..64)");
   }
   if (!Array.isArray(plan.waves) || plan.waves.length === 0) {
     problems.push("waves must be a non-empty array");
-    return { ok: false, problems, compiled: [] };
+    return { ok: false, problems, warnings, balance, compiled: [] };
+  }
+
+  const dependency = resolveWaveDependencies(plan);
+  problems.push(...dependency.problems);
+  const normalizedWaves = dependency.waves;
+  if (normalizedWaves.length === 0) {
+    return { ok: false, problems, warnings, balance, compiled: [] };
   }
 
   const waveIds = new Set();
   const unitIds = new Set();
-  const normalizedWaves = [];
 
-  for (let wIdx = 0; wIdx < plan.waves.length; wIdx++) {
-    const rawWave = plan.waves[wIdx] ?? {};
-    const waveId = String(rawWave.id ?? "");
+  for (let wIdx = 0; wIdx < normalizedWaves.length; wIdx++) {
+    const waveId = normalizedWaves[wIdx].id;
     if (!UNIT_ID_RE.test(waveId)) {
       problems.push(`wave ${wIdx + 1} has an invalid id: ${waveId || "<empty>"}`);
     } else if (waveIds.has(waveId)) {
@@ -258,20 +295,17 @@ export function validatePlan(plan, { lint, outDir, skipWaveIds } = {}) {
     } else {
       waveIds.add(waveId);
     }
-    const defaultDeps = wIdx > 0 && plan.waves[wIdx - 1]?.id ? [String(plan.waves[wIdx - 1].id)] : [];
-    const dependsOn = Array.isArray(rawWave.dependsOn) ? rawWave.dependsOn.map(String) : defaultDeps;
-    normalizedWaves.push({ ...rawWave, id: waveId, dependsOn });
   }
 
-  for (const w of normalizedWaves) {
-    for (const dep of w.dependsOn) {
-      if (!waveIds.has(dep)) problems.push(`wave ${w.id} dependsOn references a missing wave: ${dep}`);
-      if (dep === w.id) problems.push(`wave ${w.id} cannot depend on itself`);
+  const planRepoRoot = (() => {
+    if (typeof plan.repo !== "string" || !plan.repo.trim()) return null;
+    try {
+      return statSync(plan.repo).isDirectory() ? plan.repo : null;
+    } catch {
+      return null;
     }
-  }
-  for (const cyc of detectWaveCycles(normalizedWaves)) {
-    problems.push(`wave dependencies contain a cycle: ${cyc}`);
-  }
+  })();
+  const balanceRepoRoot = typeof repoRoot === "string" && repoRoot.trim() ? repoRoot : planRepoRoot;
 
   const compiled = [];
 
@@ -307,6 +341,8 @@ export function validatePlan(plan, { lint, outDir, skipWaveIds } = {}) {
     }
 
     const waveWriteSets = [];
+    const waveCompiled = [];
+    const rawById = new Map(units.map((unit) => [String(unit?.id ?? ""), unit]));
 
     for (let uIdx = 0; uIdx < units.length; uIdx++) {
       const unit = units[uIdx] ?? {};
@@ -358,6 +394,9 @@ export function validatePlan(plan, { lint, outDir, skipWaveIds } = {}) {
       }
       waveWriteSets.push({ unitId: uid, writeFiles: normWrite });
 
+      const weakRubric = weakRubricWarning(unit);
+      if (weakRubric) warnings.push(`wave ${wave.id}: unit ${uid} ${weakRubric}`);
+
       const text = compileUnitOrder(plan, wave, { ...unit, id: uid, role, writeFiles: normWrite });
       const extendedFiles = Boolean(unit.reworkRound) || cleanSingleLine(unit.extraFilesReason ?? "").length >= 6;
       const checkRes = checkOrder(text, {
@@ -369,24 +408,59 @@ export function validatePlan(plan, { lint, outDir, skipWaveIds } = {}) {
       }
       const taskFile = outDir ? join(outDir, `${wave.id}-${uid}.task.md`) : null;
       if (taskFile && checkRes.ok) writeAtomic(taskFile, text);
-      compiled.push({
+      const entry = {
         waveId: wave.id,
         unitId: uid,
         role,
         hard: Boolean(unit.hard),
         model: unit.model,
         allowEmptyDiff: Boolean(unit.allowEmptyDiff),
+        allowComments: unit.allowComments === true,
         writeFiles: normWrite,
         syncArtifacts: (unit.syncArtifacts ?? []).map(normalizeRepoRelPath).filter(Boolean),
         rubrics: unit.rubrics ?? [],
         title: cleanSingleLine(unit.title || unit.target || uid),
         text,
         taskFile,
+      };
+      compiled.push(entry);
+      waveCompiled.push(entry);
+    }
+
+    if (waveCompiled.length > 0) {
+      const workloadUnits = waveCompiled.map((entry) => {
+        const raw = rawById.get(entry.unitId) ?? {};
+        return {
+          ...raw,
+          id: entry.unitId,
+          role: entry.role,
+          hard: entry.hard,
+          model: resolveUnitModel({ role: entry.role, hard: entry.hard, model: entry.model }, { env: modelEnv }),
+        };
       });
+      const integratedIds = new Set((integratedByWave[wave.id] ?? []).map(String));
+      const balanceUnits = workloadUnits.filter((unit) => !integratedIds.has(String(unit.id)));
+      const analysis = analyzeWaveBalance(balanceUnits, {
+        ...(balanceRepoRoot ? { repoRoot: balanceRepoRoot } : {}),
+        ...(wave.allowMixedSpeedReason !== undefined ? { allowMixedSpeedReason: wave.allowMixedSpeedReason } : {}),
+        ...(wave.balanceOverrideReason !== undefined ? { balanceOverrideReason: wave.balanceOverrideReason } : {}),
+        ...(wave.maxSkewRatio !== undefined ? { maxSkewRatio: wave.maxSkewRatio } : {}),
+      });
+      problems.push(...analysis.problems.map((problem) => `wave ${wave.id} balance gate: ${problem}`));
+      warnings.push(...analysis.warnings.map((warning) => `wave ${wave.id}: ${warning}`));
+      balance[wave.id] = {
+        ok: analysis.ok,
+        problems: analysis.problems,
+        warnings: analysis.warnings,
+        mixedSpeed: analysis.mixedSpeed,
+        skewRatio: analysis.skewRatio,
+        maxScore: analysis.maxScore,
+        minScore: analysis.minScore,
+      };
     }
   }
 
-  return { ok: problems.length === 0, problems, compiled, waves: normalizedWaves };
+  return { ok: problems.length === 0, problems, warnings, balance, compiled, waves: normalizedWaves };
 }
 
 function runGit(repo, args) {
@@ -407,6 +481,14 @@ function resolveRepoRoot(planRepo, planFile) {
   throw new Error(`not a valid git repository: ${resolve(String(planRepo || process.cwd()))}`);
 }
 
+function tryResolveRepoRoot(planRepo, planFile) {
+  try {
+    return resolveRepoRoot(planRepo, planFile);
+  } catch {
+    return null;
+  }
+}
+
 function stateFilePath(planId, stateDir) {
   return join(stateDir, `${planId}.state.json`);
 }
@@ -415,6 +497,21 @@ function loadState(planId, stateDir) {
   const fp = stateFilePath(planId, stateDir);
   if (!existsSync(fp)) return { planId, waves: {} };
   return JSON.parse(readFileSync(fp, "utf8"));
+}
+
+function loadStateIfValid(plan, stateDir) {
+  if (!plan || !PLAN_ID_RE.test(String(plan.planId ?? ""))) return { planId: plan?.planId ?? null, waves: {} };
+  return loadState(plan.planId, stateDir);
+}
+
+function integratedUnitsByWaveFromState(state) {
+  const result = {};
+  for (const [id, waveState] of Object.entries(state?.waves ?? {})) {
+    if (Array.isArray(waveState?.integratedUnits) && waveState.integratedUnits.length > 0) {
+      result[id] = waveState.integratedUnits.map(String);
+    }
+  }
+  return result;
 }
 
 function saveState(planId, state, stateDir) {
@@ -493,10 +590,18 @@ async function dispatchUnits({ plan, waveId, waveUnits, repo, baseHead, env, opt
 export async function dispatchWave(opts, deps = {}) {
   const { plan, planFile, stateDir, outDir } = loadWavePlan(opts, deps);
   const wtRoot = deps.wtRoot ?? defaultWtHome();
+  const state = loadStateIfValid(plan, stateDir);
 
-  const validation = validatePlan(plan, { lint: deps.lint, outDir, skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir) });
+  const validation = validatePlan(plan, {
+    lint: deps.lint,
+    outDir,
+    repoRoot: deps.repoRoot ?? tryResolveRepoRoot(plan.repo, planFile),
+    skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir),
+    integratedUnitsByWave: integratedUnitsByWaveFromState(state),
+    env: deps.env,
+  });
   if (!validation.ok) {
-    return { ok: false, stage: "check", problems: validation.problems };
+    return { ok: false, stage: "check", problems: validation.problems, warnings: validation.warnings, balance: validation.balance };
   }
 
   const repo = deps.repoRoot ?? resolveRepoRoot(plan.repo, planFile);
@@ -506,18 +611,20 @@ export async function dispatchWave(opts, deps = {}) {
     return { ok: false, stage: "check", problems: [`no wave ${waveId} in the plan`] };
   }
   const wave = validation.waves[waveIndex];
-  const state = loadState(plan.planId, stateDir);
   const dryRun = Boolean(opts["dry-run"]);
 
   if (!dryRun && !opts.force) {
-    for (const depId of wave.dependsOn) {
-      if (state.waves?.[depId]?.status !== "integrated") {
-        return {
-          ok: false,
-          stage: "dependency",
-          problems: [`upstream wave ${depId} is not integrated; refusing to dispatch ${waveId} early (use --force to override)`],
-        };
-      }
+    const satisfaction = checkDependenciesSatisfied(wave, state.waves ?? {});
+    if (!satisfaction.ok) {
+      return {
+        ok: false,
+        stage: "dependency",
+        problems: satisfaction.unsatisfied.map((dep) =>
+          dep.kind === "unit"
+            ? `upstream unit ${dep.waveId}/${dep.unitId} is not integrated yet (current ${dep.status ?? "pending"}); refusing to dispatch ${waveId} early (use --force to override)`
+            : `upstream wave ${dep.waveId} is not integrated yet (current ${dep.status ?? "pending"}); refusing to dispatch ${waveId} early (use --force to override)`,
+        ),
+      };
     }
   }
 
@@ -543,6 +650,21 @@ export async function dispatchWave(opts, deps = {}) {
         writeFiles: u.writeFiles,
         taskFile: u.taskFile,
       })),
+    };
+  }
+
+  const integratedUnits = Array.isArray(state.waves?.[waveId]?.integratedUnits)
+    ? state.waves[waveId].integratedUnits
+    : [];
+  if (integratedUnits.length > 0) {
+    return {
+      ok: false,
+      stage: "check",
+      planId: plan.planId,
+      waveId,
+      problems: [
+        `wave ${waveId} already has early-integrated units (${integratedUnits.join(", ")}); refusing to re-dispatch the whole wave because it would discard the integrated state; handle the remaining units with verify and integrate --units`,
+      ],
     };
   }
 
@@ -867,12 +989,41 @@ function cleanupWorktreeTargets(repo, targets, unitReports) {
   return { cleaned, pending };
 }
 
+function cleanupIntegratedWave({ repo, baseHead, planId, waveState, reports, syncedArtifacts }) {
+  const targets = collectSupersededTargets(repo, baseHead, planId, waveState);
+  if (Array.isArray(waveState.cleanupPending)) targets.push(...waveState.cleanupPending);
+  for (const report of reports) {
+    if (!report.worktreePath) continue;
+    targets.push({
+      kind: "unit",
+      unitId: report.unitId,
+      worktreePath: report.worktreePath,
+      branch: report.branch,
+      headShas: [report.headSha ?? baseHead],
+      syncedArtifacts: syncedArtifacts[report.unitId] ?? [],
+    });
+  }
+  const cleanup = cleanupWorktreeTargets(repo, targets, reports);
+  runGit(repo, ["worktree", "prune"]);
+  for (const file of new Set([...reports.map((report) => report.taskFile), ...verificationTaskFiles(waveState.verification)])) {
+    if (file && existsSync(file)) rmSync(file, { force: true });
+  }
+  return cleanup;
+}
+
 export function integrateWave(opts, deps = {}) {
   const { plan, planFile, stateDir, outDir } = loadWavePlan(opts, deps);
+  const state = loadStateIfValid(plan, stateDir);
 
-  const validation = validatePlan(plan, { lint: deps.lint, skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir) });
+  const validation = validatePlan(plan, {
+    lint: deps.lint,
+    repoRoot: deps.repoRoot ?? tryResolveRepoRoot(plan.repo, planFile),
+    skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir),
+    integratedUnitsByWave: integratedUnitsByWaveFromState(state),
+    env: deps.env,
+  });
   if (!validation.ok) {
-    return { ok: false, stage: "check", problems: validation.problems };
+    return { ok: false, stage: "check", problems: validation.problems, warnings: validation.warnings, balance: validation.balance };
   }
 
   const repo = deps.repoRoot ?? resolveRepoRoot(plan.repo, planFile);
@@ -880,7 +1031,6 @@ export function integrateWave(opts, deps = {}) {
   const wave = validation.waves.find((w) => w.id === waveId);
   if (!wave) return { ok: false, stage: "check", problems: [`no wave ${waveId} in the plan`] };
 
-  const state = loadState(plan.planId, stateDir);
   const waveState = state.waves?.[waveId] ?? {};
   const baseHead = String(opts.base ?? waveState.baseHead ?? runGit(repo, ["rev-parse", "HEAD"]).stdout.trim());
 
@@ -891,6 +1041,7 @@ export function integrateWave(opts, deps = {}) {
       planId: plan.planId,
       waveId,
       mergedHead: waveState.mergedHead ?? null,
+      integratedUnits: waveState.integratedUnits ?? [],
       cleanedSuperseded: [],
       cleanupPending: waveState.cleanupPending ?? [],
       verifySkipped: waveState.verifySkipped ?? false,
@@ -909,6 +1060,7 @@ export function integrateWave(opts, deps = {}) {
         planId: plan.planId,
         waveId,
         mergedHead: waveState.mergedHead ?? null,
+        integratedUnits: waveState.integratedUnits ?? [],
         syncedArtifacts: waveState.syncedArtifacts ?? {},
         postCheck: waveState.postCheck ?? null,
         remainingWorktrees,
@@ -924,15 +1076,82 @@ export function integrateWave(opts, deps = {}) {
     return { ...paused, remainingWorktrees, cleanedSuperseded: resumed.cleaned, cleanupPending: resumed.pending, resumedCleanup: true };
   }
 
+  if (!deps.preflightOnly && waveState.status === "integrated") {
+    if (!opts["no-cleanup"] && waveState.cleanupSkipped) {
+      const reports = Array.isArray(waveState.reports) ? waveState.reports : [];
+      const syncedArtifacts = waveState.syncedArtifacts ?? {};
+      const cleanup = cleanupIntegratedWave({
+        repo,
+        baseHead,
+        planId: plan.planId,
+        waveState,
+        reports,
+        syncedArtifacts,
+      });
+      const remainingWorktrees = listGitWorktrees(repo).map((w) => w.path);
+      const nextStatus = cleanup.pending.length === 0 ? "integrated" : "cleanup_pending";
+      state.waves[waveId] = {
+        ...waveState,
+        status: nextStatus,
+        cleanupSkipped: false,
+        cleanupPending: cleanup.pending,
+      };
+      saveState(plan.planId, state, stateDir);
+      return {
+        ok: cleanup.pending.length === 0,
+        stage: nextStatus,
+        planId: plan.planId,
+        waveId,
+        mergedHead: waveState.mergedHead ?? null,
+        integratedUnits: waveState.integratedUnits ?? [],
+        syncedArtifacts,
+        postCheck: waveState.postCheck ?? null,
+        remainingWorktrees,
+        cleanedSuperseded: cleanup.cleaned,
+        cleanupPending: cleanup.pending,
+        verifySkipped: waveState.verifySkipped ?? false,
+        resumedCleanup: true,
+        units: reports,
+      };
+    }
+    return {
+      ok: false,
+      stage: "check",
+      planId: plan.planId,
+      waveId,
+      problems: [`wave ${waveId} is already integrated; integrate cannot run twice`],
+    };
+  }
+
   const overrides = parseCommitOverrides(opts.commits);
   const worktrees = listGitWorktrees(repo);
   const waveUnits = validation.compiled.filter((c) => c.waveId === waveId);
   const timeoutMs = Number(opts["timeout-min"] ?? 10) * 60_000;
 
+  const selection = selectPendingUnits(
+    waveUnits.map((u) => ({ unitId: u.unitId })),
+    opts.units === true ? "" : opts.units,
+    { waveId, integratedUnits: waveState.integratedUnits ?? [] },
+  );
+  if (!selection.ok) {
+    return { ok: false, stage: "check", planId: plan.planId, waveId, problems: selection.problems };
+  }
+  if (!deps.preflightOnly && selection.pending.length === 0 && selection.skipped.length > 0 && waveState.status !== "postcheck_failed") {
+    return {
+      ok: false,
+      stage: "check",
+      planId: plan.planId,
+      waveId,
+      problems: [`all selected units (${selection.skipped.join(", ")}) are already integrated; nothing left to merge`],
+    };
+  }
+  const pendingIds = new Set(selection.pending);
+  const selectedUnits = waveUnits.filter((u) => pendingIds.has(u.unitId));
+
   const unitReports = [];
   const mergeQueue = [];
 
-  for (const u of waveUnits) {
+  for (const u of selectedUnits) {
     const stateUnit = waveState.units?.[u.unitId] ?? null;
     const taskFile = stateUnit?.taskFile ?? join(outDir, `${waveId}-${u.unitId}.task.md`);
 
@@ -1032,6 +1251,23 @@ export function integrateWave(opts, deps = {}) {
       continue;
     }
 
+    if (!u.allowComments) {
+      const commentAudit = checkDiffNoComments(repo, baseHead, located.headSha, changedFiles);
+      if (!commentAudit.ok) {
+        unitReports.push({
+          unitId: u.unitId,
+          ok: false,
+          stage: "comments_violation",
+          worktreePath: located.worktreePath,
+          headSha: located.headSha,
+          changedFiles,
+          violations: commentAudit.violations,
+          error: `added lines contain comments: ${commentAudit.violations.map((v) => `${v.file}:${v.line}`).join(", ")}`,
+        });
+        continue;
+      }
+    }
+
     const checkCwd = located.checkPath ?? repo;
     const rubricResults = [];
     let allRubricsPass = true;
@@ -1061,13 +1297,19 @@ export function integrateWave(opts, deps = {}) {
     if (allRubricsPass) mergeQueue.push(report);
   }
 
+  const priorReports = Array.isArray(waveState.reports) ? waveState.reports : [];
+  const mergedReports = [
+    ...priorReports.filter((report) => !unitReports.some((next) => next.unitId === report.unitId)),
+    ...unitReports,
+  ];
+
   if (unitReports.some((r) => !r.ok)) {
     state.waves[waveId] = {
       ...waveState,
       status: "rework_needed",
       baseHead,
       lastVerifyAt: new Date().toISOString(),
-      reports: unitReports,
+      reports: mergedReports,
     };
     saveState(plan.planId, state, stateDir);
     return { ok: false, stage: "verify", planId: plan.planId, waveId, units: unitReports };
@@ -1079,19 +1321,39 @@ export function integrateWave(opts, deps = {}) {
 
   const verifySkipped = Boolean(opts["skip-verify"]);
   const verification = waveState.verification ?? null;
-  if (!verifySkipped && unitReports.some((r) => r.headSha)) {
-    if (verification?.status !== "accepted") {
+  const codeUnitReports = unitReports.filter((r) => r.headSha);
+  if (!verifySkipped && codeUnitReports.length > 0) {
+    if (!verification) {
       return { ok: false, stage: "verify_required", planId: plan.planId, waveId, verification, units: unitReports };
     }
-    const staleUnits = unitReports
-      .filter((r) => r.headSha && verification.units?.[r.unitId]?.headSha !== r.headSha)
-      .map((r) => r.unitId);
-    if (staleUnits.length) {
-      return { ok: false, stage: "verify_stale", planId: plan.planId, waveId, staleUnits, units: unitReports };
+    const hasPerUnitTracking =
+      Boolean(verification.acceptedUnits && typeof verification.acceptedUnits === "object") ||
+      Array.isArray(verification.batch);
+    if (hasPerUnitTracking) {
+      const acceptedMap = verification.acceptedUnits ?? {};
+      const staleUnits = codeUnitReports
+        .filter((r) => acceptedMap[r.unitId] !== r.headSha)
+        .map((r) => r.unitId);
+      if (staleUnits.length) {
+        if (verification.status !== "accepted" && staleUnits.length === codeUnitReports.length) {
+          return { ok: false, stage: "verify_required", planId: plan.planId, waveId, verification, units: unitReports };
+        }
+        return { ok: false, stage: "verify_stale", planId: plan.planId, waveId, staleUnits, units: unitReports };
+      }
+    } else {
+      if (verification.status !== "accepted") {
+        return { ok: false, stage: "verify_required", planId: plan.planId, waveId, verification, units: unitReports };
+      }
+      const staleUnits = codeUnitReports
+        .filter((r) => verification.units?.[r.unitId]?.headSha !== r.headSha)
+        .map((r) => r.unitId);
+      if (staleUnits.length) {
+        return { ok: false, stage: "verify_stale", planId: plan.planId, waveId, staleUnits, units: unitReports };
+      }
     }
   }
 
-  const syncedArtifacts = {};
+  const syncedArtifacts = { ...(waveState.syncedArtifacts ?? {}) };
   for (const item of mergeQueue) {
     if (item.syncArtifacts?.length) {
       syncedArtifacts[item.unitId] = syncIgnoredArtifacts(item.worktreePath, repo, item.syncArtifacts);
@@ -1111,6 +1373,69 @@ export function integrateWave(opts, deps = {}) {
     }
   }
 
+  const plannedUnitIds = waveUnits.map((u) => u.unitId);
+  const newlyIntegrated = [
+    ...mergeQueue.map((item) => item.unitId),
+    ...unitReports.filter((report) => report.ok && !report.headSha).map((report) => report.unitId),
+  ];
+  const partial = mergePartialIntegrationState(waveState, plannedUnitIds, newlyIntegrated);
+  const mergedHead = runGit(repo, ["rev-parse", "HEAD"]).stdout.trim();
+
+  if (!partial.allIntegrated) {
+    const mergedIds = new Set(newlyIntegrated);
+    let cleanedSuperseded = [];
+    let cleanupPending = [];
+    if (!opts["no-cleanup"]) {
+      const targets = Array.isArray(waveState.cleanupPending) ? [...waveState.cleanupPending] : [];
+      for (const report of unitReports) {
+        if (!report.worktreePath || !mergedIds.has(report.unitId)) continue;
+        targets.push({
+          kind: "unit",
+          unitId: report.unitId,
+          worktreePath: report.worktreePath,
+          branch: report.branch,
+          headShas: [report.headSha ?? baseHead],
+          syncedArtifacts: syncedArtifacts[report.unitId] ?? [],
+        });
+      }
+      const cleanup = cleanupWorktreeTargets(repo, targets, mergedReports);
+      cleanedSuperseded = cleanup.cleaned;
+      cleanupPending = cleanup.pending;
+      runGit(repo, ["worktree", "prune"]);
+      for (const file of new Set(unitReports.filter((r) => mergedIds.has(r.unitId)).map((r) => r.taskFile))) {
+        if (existsSync(file)) rmSync(file, { force: true });
+      }
+    }
+    state.waves[waveId] = {
+      ...waveState,
+      status: "partial_integrated",
+      baseHead,
+      mergedHead,
+      integratedUnits: partial.integratedUnits,
+      syncedArtifacts,
+      reports: mergedReports,
+      cleanupPending,
+      lastIntegratedAt: new Date().toISOString(),
+    };
+    saveState(plan.planId, state, stateDir);
+    return {
+      ok: true,
+      stage: "partial_integrated",
+      planId: plan.planId,
+      waveId,
+      mergedHead,
+      integratedUnits: partial.integratedUnits,
+      remainingUnits: partial.remaining,
+      syncedArtifacts,
+      postCheck: null,
+      remainingWorktrees: listGitWorktrees(repo).map((w) => w.path),
+      cleanedSuperseded,
+      cleanupPending,
+      verifySkipped,
+      units: unitReports,
+    };
+  }
+
   let postCheckResult = null;
   if (wave.postCheck) {
     const pc = runShellCheck(String(wave.postCheck), repo, timeoutMs);
@@ -1120,49 +1445,53 @@ export function integrateWave(opts, deps = {}) {
         ...waveState,
         status: "postcheck_failed",
         baseHead,
+        mergedHead,
+        integratedUnits: partial.integratedUnits,
+        syncedArtifacts,
         postCheck: postCheckResult,
-        reports: unitReports,
+        reports: mergedReports,
       };
       saveState(plan.planId, state, stateDir);
-      return { ok: false, stage: "postcheck", planId: plan.planId, waveId, postCheck: postCheckResult, units: unitReports };
+      return {
+        ok: false,
+        stage: "postcheck",
+        planId: plan.planId,
+        waveId,
+        postCheck: postCheckResult,
+        integratedUnits: partial.integratedUnits,
+        units: unitReports,
+      };
     }
   }
 
   let cleanedSuperseded = [];
   let cleanupPending = [];
   if (!opts["no-cleanup"]) {
-    const targets = collectSupersededTargets(repo, baseHead, plan.planId, waveState);
-    for (const report of unitReports) {
-      if (!report.worktreePath) continue;
-      targets.push({
-        kind: "unit",
-        unitId: report.unitId,
-        worktreePath: report.worktreePath,
-        branch: report.branch,
-        headShas: [report.headSha ?? baseHead],
-        syncedArtifacts: syncedArtifacts[report.unitId] ?? [],
-      });
-    }
-    const cleanup = cleanupWorktreeTargets(repo, targets, unitReports);
+    const cleanup = cleanupIntegratedWave({
+      repo,
+      baseHead,
+      planId: plan.planId,
+      waveState,
+      reports: mergedReports,
+      syncedArtifacts,
+    });
     cleanedSuperseded = cleanup.cleaned;
     cleanupPending = cleanup.pending;
-    runGit(repo, ["worktree", "prune"]);
-    for (const file of new Set([...unitReports.map((report) => report.taskFile), ...verificationTaskFiles(waveState.verification)])) {
-      if (existsSync(file)) rmSync(file, { force: true });
-    }
   }
 
-  const mergedHead = runGit(repo, ["rev-parse", "HEAD"]).stdout.trim();
+  const finalState = mergePartialIntegrationState(waveState, plannedUnitIds, newlyIntegrated, { cleanupPending });
   const remainingWorktrees = listGitWorktrees(repo).map((w) => w.path);
   state.waves[waveId] = {
     ...waveState,
-    status: cleanupPending.length === 0 ? "integrated" : "cleanup_pending",
+    status: finalState.status,
+    cleanupSkipped: Boolean(opts["no-cleanup"]),
     baseHead,
     mergedHead,
+    integratedUnits: finalState.integratedUnits,
     integratedAt: new Date().toISOString(),
     syncedArtifacts,
     postCheck: postCheckResult,
-    reports: unitReports,
+    reports: mergedReports,
     cleanupPending,
     verifySkipped,
   };
@@ -1170,10 +1499,12 @@ export function integrateWave(opts, deps = {}) {
 
   return {
     ok: cleanupPending.length === 0,
-    stage: cleanupPending.length === 0 ? "integrated" : "cleanup_pending",
+    stage: finalState.status,
     planId: plan.planId,
     waveId,
     mergedHead,
+    integratedUnits: finalState.integratedUnits,
+    remainingUnits: finalState.remaining,
     syncedArtifacts,
     postCheck: postCheckResult,
     remainingWorktrees,
@@ -1210,6 +1541,24 @@ function verificationOutcome(planId, waveId, verification, extra = {}) {
   return { ok, stage, planId, waveId, ...extra, verification };
 }
 
+function revokeAcceptedUnits(priorAccepted, batch) {
+  const next = { ...(priorAccepted ?? {}) };
+  for (const unitId of Array.isArray(batch) ? batch : []) {
+    delete next[unitId];
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function acceptedUnitsFor(priorAccepted, batch, units) {
+  const ids = Array.isArray(batch) ? batch : Object.keys(units ?? {});
+  return {
+    ...(priorAccepted ?? {}),
+    ...Object.fromEntries(
+      ids.filter((unitId) => units?.[unitId]?.headSha).map((unitId) => [unitId, units[unitId].headSha]),
+    ),
+  };
+}
+
 function readVerdictText(opts) {
   if (opts["verdict-file"] !== undefined) {
     const file = resolve(String(opts["verdict-file"]));
@@ -1223,9 +1572,16 @@ function readVerdictText(opts) {
 export async function verifyWave(opts, deps = {}) {
   const { plan, planFile, stateDir, outDir } = loadWavePlan(opts, deps);
   const lint = deps.lint;
-  const validation = validatePlan(plan, { lint, skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir) });
+  const state = loadStateIfValid(plan, stateDir);
+  const validation = validatePlan(plan, {
+    lint,
+    repoRoot: deps.repoRoot ?? tryResolveRepoRoot(plan.repo, planFile),
+    skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir),
+    integratedUnitsByWave: integratedUnitsByWaveFromState(state),
+    env: deps.env,
+  });
   if (!validation.ok) {
-    return { ok: false, stage: "check", problems: validation.problems };
+    return { ok: false, stage: "check", problems: validation.problems, warnings: validation.warnings, balance: validation.balance };
   }
   const repo = deps.repoRoot ?? resolveRepoRoot(plan.repo, planFile);
   const waveId = String(opts.wave ?? validation.waves[0].id);
@@ -1234,7 +1590,6 @@ export async function verifyWave(opts, deps = {}) {
     return { ok: false, stage: "check", problems: [`no wave ${waveId} in the plan`] };
   }
   const wave = validation.waves[waveIndex];
-  const state = loadState(plan.planId, stateDir);
   const waveState = state.waves?.[waveId] ?? {};
 
   const verdictText = readVerdictText(opts);
@@ -1278,13 +1633,22 @@ export async function verifyWave(opts, deps = {}) {
       units[unitId] = { ...(units[unitId] ?? {}), headSha: rev.stdout.trim() };
     }
     const verdict = parseVerdict(verdictText);
+    const evidenceAudit = auditVerdictEvidence(verdict);
+    const prior = waveState.verification;
+    const acceptedUnits =
+      verdict.verdict === "accepted"
+        ? acceptedUnitsFor(prior.acceptedUnits, prior.batch, units)
+        : revokeAcceptedUnits(prior.acceptedUnits, prior.batch);
     const verification = {
-      ...waveState.verification,
-      ...(overrides.size ? { units } : {}),
+      ...prior,
+      units,
       status: verdict.verdict,
       verdict,
+      evidenceAudit,
       recordedAt: new Date().toISOString(),
     };
+    if (acceptedUnits) verification.acceptedUnits = acceptedUnits;
+    else delete verification.acceptedUnits;
     state.waves[waveId] = { ...waveState, verification };
     saveState(plan.planId, state, stateDir);
     return verificationOutcome(plan.planId, waveId, verification);
@@ -1324,6 +1688,12 @@ export async function verifyWave(opts, deps = {}) {
   }
   const taskFile = join(outDir, `${waveId}-verify.task.md`);
   writeAtomic(taskFile, text);
+  const batchUnits = Object.fromEntries(
+    codeReports.map((r) => [r.unitId, { headSha: r.headSha, worktreePath: r.worktreePath ?? null, branch: r.branch ?? null }]),
+  );
+  const priorVerification = waveState.verification ?? {};
+  const batchIds = codeReports.map((r) => r.unitId);
+  const remainingAccepted = revokeAcceptedUnits(priorVerification.acceptedUnits, batchIds);
   const verification = {
     status: "pending",
     attempt,
@@ -1332,9 +1702,9 @@ export async function verifyWave(opts, deps = {}) {
     taskFiles: [...new Set([...verificationTaskFiles(waveState.verification), taskFile])],
     model,
     at: new Date().toISOString(),
-    units: Object.fromEntries(
-      codeReports.map((r) => [r.unitId, { headSha: r.headSha, worktreePath: r.worktreePath ?? null, branch: r.branch ?? null }]),
-    ),
+    units: { ...(priorVerification.units ?? {}), ...batchUnits },
+    batch: batchIds,
+    ...(remainingAccepted ? { acceptedUnits: remainingAccepted } : {}),
   };
 
   if (opts.prepare) {
@@ -1368,14 +1738,21 @@ export async function verifyWave(opts, deps = {}) {
     { returnResult: true },
   );
   const verdict = res.ok ? parseVerdict(res.response) : null;
+  const nextAccepted =
+    verdict?.verdict === "accepted"
+      ? acceptedUnitsFor(verification.acceptedUnits, verification.batch, verification.units)
+      : revokeAcceptedUnits(verification.acceptedUnits, verification.batch);
   Object.assign(verification, {
     backend: "cli",
     model: res.model ?? model,
     sessionId: res.sessionId ?? null,
     status: res.ok ? verdict.verdict : "failed",
     verdict,
+    ...(verdict ? { evidenceAudit: auditVerdictEvidence(verdict) } : {}),
     error: res.ok ? null : res.error ?? null,
   });
+  if (nextAccepted) verification.acceptedUnits = nextAccepted;
+  else delete verification.acceptedUnits;
 
   state.repo = repo;
   state.waves[waveId] = { ...waveState, verification };
@@ -1403,9 +1780,16 @@ function compileReworkUnit(plan, wave, unit, reworkBase, outDir) {
 export async function reworkWave(opts, deps = {}) {
   const { plan, planFile, stateDir, outDir } = loadWavePlan(opts, deps);
   const lint = deps.lint;
-  const validation = validatePlan(plan, { lint, skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir) });
+  const state = loadStateIfValid(plan, stateDir);
+  const validation = validatePlan(plan, {
+    lint,
+    repoRoot: deps.repoRoot ?? tryResolveRepoRoot(plan.repo, planFile),
+    skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir),
+    integratedUnitsByWave: integratedUnitsByWaveFromState(state),
+    env: deps.env,
+  });
   if (!validation.ok) {
-    return { ok: false, stage: "check", problems: validation.problems };
+    return { ok: false, stage: "check", problems: validation.problems, warnings: validation.warnings, balance: validation.balance };
   }
   const repo = deps.repoRoot ?? resolveRepoRoot(plan.repo, planFile);
   const waveId = String(opts.wave ?? validation.waves[0].id);
@@ -1414,7 +1798,6 @@ export async function reworkWave(opts, deps = {}) {
     return { ok: false, stage: "check", problems: [`no wave ${waveId} in the plan`] };
   }
   const wave = validation.waves[waveIndex];
-  const state = loadState(plan.planId, stateDir);
   const waveState = state.waves?.[waveId] ?? {};
   const verification = waveState.verification ?? null;
   if (verification?.status !== "rejected") {
@@ -1434,6 +1817,19 @@ export async function reworkWave(opts, deps = {}) {
     return built.takeoverRequired
       ? { ok: false, stage: "takeover_required", takeoverRequired: true, planId: plan.planId, waveId, round, reason: built.reason }
       : { ok: false, stage: "check", planId: plan.planId, waveId, problems: [built.reason], unknownUnitIds: built.unknownUnitIds };
+  }
+
+  const integratedUnits = new Set((Array.isArray(waveState.integratedUnits) ? waveState.integratedUnits : []).map(String));
+  const integratedTargets = built.units.map((unit) => String(unit.id)).filter((id) => integratedUnits.has(id));
+  if (integratedTargets.length) {
+    return {
+      ok: false,
+      stage: "check",
+      planId: plan.planId,
+      waveId,
+      round,
+      problems: [`units ${integratedTargets.join(", ")} were already integrated into the main repo in wave ${waveId}; rework cannot re-dispatch them, so verify and integrate the new commit separately`],
+    };
   }
 
   const rejectedHead = (unitId) => verification.units?.[unitId]?.headSha ?? null;
@@ -1500,13 +1896,17 @@ export async function reworkWave(opts, deps = {}) {
 
 export function recordWave(opts, deps = {}) {
   const { plan, planFile, stateDir, outDir } = loadWavePlan(opts, deps);
+  const state = loadStateIfValid(plan, stateDir);
   const validation = validatePlan(plan, {
     lint: deps.lint,
     outDir,
+    repoRoot: deps.repoRoot ?? tryResolveRepoRoot(plan.repo, planFile),
     skipWaveIds: integratedHistoryWaveIds(plan, opts, stateDir),
+    integratedUnitsByWave: integratedUnitsByWaveFromState(state),
+    env: deps.env,
   });
   if (!validation.ok) {
-    return { ok: false, stage: "check", problems: validation.problems };
+    return { ok: false, stage: "check", problems: validation.problems, warnings: validation.warnings, balance: validation.balance };
   }
   const repo = deps.repoRoot ?? resolveRepoRoot(plan.repo, planFile);
   const waveId = String(opts.wave ?? validation.waves[0].id);
@@ -1518,7 +1918,6 @@ export function recordWave(opts, deps = {}) {
   if (!["external", "cli"].includes(backend)) {
     throw new Error("--backend must be external|cli");
   }
-  const state = loadState(plan.planId, stateDir);
   const waveState = state.waves?.[waveId] ?? {};
   if (waveState.status === "integrated" || waveState.status === "cleanup_pending") {
     return { ok: false, stage: "check", planId: plan.planId, waveId, problems: [`wave ${waveId} is already merged; cannot record a dispatch`] };
@@ -1558,6 +1957,49 @@ export function recordWave(opts, deps = {}) {
       waveId,
       problems: [`wave ${waveId} has no rejected review verdict (current ${verification?.status ?? "no review record"}); no rework needed`],
     };
+  }
+  const integratedUnits = new Set(
+    (Array.isArray(waveState.integratedUnits) ? waveState.integratedUnits : []).map(String),
+  );
+  if (integratedUnits.size > 0) {
+    const requestedIds = [...new Set([...heads.keys(), ...taskIds.keys()])];
+    const overlappingRequested = requestedIds.filter((id) => integratedUnits.has(id));
+    if (overlappingRequested.length > 0) {
+      return {
+        ok: false,
+        stage: "check",
+        planId: plan.planId,
+        waveId,
+        problems: [`units ${overlappingRequested.join(", ")} were already integrated into the main repo; they cannot be recorded again`],
+      };
+    }
+    if (!rework && requestedIds.length === 0) {
+      return {
+        ok: false,
+        stage: "check",
+        planId: plan.planId,
+        waveId,
+        problems: [`wave ${waveId} already has early-integrated units; recording the remaining units requires --units or --task-ids`],
+      };
+    }
+    if (rework) {
+      const reworkIds =
+        heads.size > 0
+          ? [...heads.keys()]
+          : (Array.isArray(verification.verdict?.fixes) ? verification.verdict.fixes : [])
+              .map((fix) => fix?.unitId)
+              .filter(Boolean);
+      const overlappingRework = [...new Set(reworkIds)].filter((id) => integratedUnits.has(id));
+      if (overlappingRework.length > 0) {
+        return {
+          ok: false,
+          stage: "check",
+          planId: plan.planId,
+          waveId,
+          problems: [`units ${overlappingRework.join(", ")} were already integrated into the main repo; rework cannot be recorded for them`],
+        };
+      }
+    }
   }
   const round = rework ? (waveState.rework?.round ?? 0) + 1 : waveState.rework?.round;
   const baseHead = String(opts.base ?? waveState.baseHead ?? runGit(repo, ["rev-parse", "HEAD"]).stdout.trim());
@@ -1604,7 +2046,7 @@ export function recordWave(opts, deps = {}) {
   state.repo = repo;
   state.waves[waveId] = {
     ...waveState,
-    status: "dispatched",
+    status: integratedUnits.size > 0 && waveState.status === "partial_integrated" ? "partial_integrated" : "dispatched",
     backend,
     attempts: (waveState.attempts ?? 0) + 1,
     baseHead,
@@ -1644,6 +2086,7 @@ export function waveStatus(opts, deps = {}) {
       id: w.id,
       unitCount: w.units?.length ?? 0,
       status: state.waves?.[w.id]?.status ?? "pending",
+      integratedUnits: state.waves?.[w.id]?.integratedUnits ?? [],
       backend: state.waves?.[w.id]?.backend ?? null,
       baseHead: state.waves?.[w.id]?.baseHead ?? null,
       mergedHead: state.waves?.[w.id]?.mergedHead ?? null,
@@ -1656,13 +2099,33 @@ try {
   if (import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? "")).href) {
     const opts = parseArgs(process.argv.slice(2));
     const cmd = opts._[0];
-    if (cmd === "check") {
+    if (cmd === "schema") {
+      process.stdout.write(JSON.stringify(buildWaveSchema(), null, 2) + "\n");
+      process.exit(0);
+    } else if (cmd === "template") {
+      process.stdout.write(buildOrderTemplate() + "\n");
+      process.exit(0);
+    } else if (cmd === "help" || cmd === "-h" || opts.help) {
+      process.stdout.write(buildWaveHelp() + "\n");
+      process.exit(0);
+    } else if (cmd === "check") {
       if (!opts.plan || !existsSync(String(opts.plan))) die("--plan must point to an existing wave-plan.json");
       const plan = JSON.parse(readFileSync(String(opts.plan), "utf8"));
       const outDir = opts["out-dir"] ? resolve(String(opts["out-dir"])) : undefined;
       const skipWaveIds = typeof opts.wave === "string" && opts.wave ? integratedHistoryWaveIds(plan, opts) : undefined;
-      const res = validatePlan(plan, { outDir, skipWaveIds });
-      process.stdout.write(JSON.stringify({ ok: res.ok, problems: res.problems, unitCount: res.compiled.length }, null, 2) + "\n");
+      const res = validatePlan(plan, {
+        outDir,
+        skipWaveIds,
+        repoRoot: tryResolveRepoRoot(plan.repo, resolve(String(opts.plan))),
+        integratedUnitsByWave: integratedUnitsByWaveFromState(loadStateIfValid(plan, defaultWavesHome())),
+      });
+      process.stdout.write(
+        JSON.stringify(
+          { ok: res.ok, problems: res.problems, warnings: res.warnings, balance: res.balance, unitCount: res.compiled.length },
+          null,
+          2,
+        ) + "\n",
+      );
       process.exit(res.ok ? 0 : 2);
     } else if (cmd === "dispatch") {
       const res = await dispatchWave(opts);
@@ -1689,7 +2152,7 @@ try {
       process.stdout.write(JSON.stringify(res, null, 2) + "\n");
       process.exit(0);
     } else {
-      die("usage: taskhand-wave.mjs check|dispatch|verify|rework|record|integrate|status --plan <wave-plan.json> [--wave <id>]");
+      die("usage: taskhand-wave.mjs schema|template|help|check|dispatch|verify|rework|record|integrate|status --plan <wave-plan.json> [--wave <id>] [--units <id1,id2>]");
     }
   }
 } catch (err) {
