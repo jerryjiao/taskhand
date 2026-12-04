@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,7 +60,14 @@ test("ilang v5 order passes, including the official --strict validator", () => {
   const r = checkOrder(ILANG_OK);
   assert.deepEqual(r.problems, []);
   assert.equal(r.ok, true);
-  assert.deepEqual(r.stats, { requirements: 2, files: 1, checks: 1, steps: [] });
+  assert.deepEqual(r.stats, {
+    requirements: 2,
+    files: 1,
+    checks: 1,
+    steps: [],
+    largeFiles: [],
+    hasDirectoryScope: false,
+  });
 });
 
 test("ilang v5 rejects an unregistered declaration through the validator", () => {
@@ -74,7 +81,14 @@ test("legacy markdown order still passes", () => {
   const r = check(LEGACY_OK);
   assert.deepEqual(r.problems, []);
   assert.equal(r.ok, true);
-  assert.deepEqual(r.stats, { requirements: 2, files: 1, checks: 1, steps: [] });
+  assert.deepEqual(r.stats, {
+    requirements: 2,
+    files: 1,
+    checks: 1,
+    steps: [],
+    largeFiles: [],
+    hasDirectoryScope: false,
+  });
 });
 
 test("ilang v5 missing closing header", () => {
@@ -231,6 +245,121 @@ test("CLI --max-files raises the file limit and rejects invalid values", () => {
     assert.match(zero.stderr, /positive int/);
     assert.equal(runCli([file, "--max-files", "abc"]).status, 1);
     assert.equal(runCli([file, "--max-files"]).status, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("large files inside the repo root become stats.largeFiles and non-blocking warnings", () => {
+  const dir = mkdtempSync(join(tmpdir(), "order-check-scope-"));
+  try {
+    writeFileSync(join(dir, "big.mjs"), "x\n".repeat(501));
+    writeFileSync(join(dir, "small.mjs"), "x\n");
+    const text = ILANG_OK.replace("  - src/a.mjs", ["  - big.mjs", "  - small.mjs"].join("\n"));
+    const r = checkOrder(text, { ...noLint, repoRoot: dir });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.problems, []);
+    assert.deepEqual(r.stats.largeFiles, ["big.mjs"]);
+    assert.match(r.warnings.join("\n"), /big\.mjs has 501 lines, over 500/);
+
+    const relaxed = checkOrder(text, { ...noLint, repoRoot: dir, largeFileLines: 1000 });
+    assert.deepEqual(relaxed.stats.largeFiles, []);
+    assert.deepEqual(relaxed.warnings, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("directory scope sets hasDirectoryScope and warns with and without a repo root", () => {
+  const trailing = checkOrder(ILANG_OK.replace("  - src/a.mjs", "  - src/"), noLint);
+  assert.equal(trailing.ok, true);
+  assert.equal(trailing.stats.hasDirectoryScope, true);
+  assert.match(trailing.warnings.join("\n"), /src\/ is a directory-wide scope/);
+
+  const dir = mkdtempSync(join(tmpdir(), "order-check-dir-"));
+  try {
+    mkdirSync(join(dir, "src"));
+    const viaRepo = checkOrder(ILANG_OK.replace("  - src/a.mjs", "  - src"), { ...noLint, repoRoot: dir });
+    assert.equal(viaRepo.stats.hasDirectoryScope, true);
+    assert.match(viaRepo.warnings.join("\n"), /src is a directory-wide scope/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("scope checks ignore paths outside the repo root and missing entries", () => {
+  const dir = mkdtempSync(join(tmpdir(), "order-check-outside-"));
+  try {
+    const text = ILANG_OK.replace(
+      "  - src/a.mjs",
+      ["  - ../escape.mjs", "  - missing.mjs", "  - /etc/passwd"].join("\n"),
+    );
+    const r = checkOrder(text, { ...noLint, repoRoot: dir });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.stats.largeFiles, []);
+    assert.equal(r.stats.hasDirectoryScope, false);
+    assert.deepEqual(r.warnings, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("three or more files with research wording in objective/requirements warns once and ignores the report", () => {
+  const threeFiles = ["  - a.mjs", "  - b.mjs", "  - c.mjs"].join("\n");
+  const researchGoal = ILANG_OK.replace("  target: turn foo into bar", "  target: survey the module boundaries");
+  const research = checkOrder(researchGoal.replace("  - src/a.mjs", threeFiles), noLint);
+  assert.equal(research.ok, true);
+  assert.equal(research.warnings.filter((w) => /parallel orders by object/.test(w)).length, 1);
+
+  const twoFiles = checkOrder(researchGoal, noLint);
+  assert.equal(twoFiles.warnings.some((w) => /parallel orders by object/.test(w)), false);
+
+  const reportOnly = checkOrder(
+    ILANG_OK.replace("  - src/a.mjs", threeFiles).replace("commit and report back.", "survey the modules and report back."),
+    noLint,
+  );
+  assert.deepEqual(reportOnly.warnings, []);
+});
+
+test("legacy orders report large files, directory scope and research hints", () => {
+  const dir = mkdtempSync(join(tmpdir(), "order-check-legacy-scope-"));
+  try {
+    writeFileSync(join(dir, "big.mjs"), "x\n".repeat(501));
+    mkdirSync(join(dir, "src"));
+    const text = LEGACY_OK.replace("- src/a.mjs", ["- big.mjs", "- src", "- c.mjs"].join("\n")).replace(
+      "Turn foo into bar.",
+      "Survey foo and turn it into bar.",
+    );
+    const r = checkOrder(text, { repoRoot: dir });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.stats.largeFiles, ["big.mjs"]);
+    assert.equal(r.stats.hasDirectoryScope, true);
+    assert.match(r.warnings.join("\n"), /big\.mjs has 501 lines/);
+    assert.match(r.warnings.join("\n"), /src is a directory-wide scope/);
+    assert.match(r.warnings.join("\n"), /parallel orders by object/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI --repo and --large-file-lines surface warnings and reject invalid values", () => {
+  const dir = mkdtempSync(join(tmpdir(), "order-check-cli-scope-"));
+  try {
+    writeFileSync(join(dir, "big.mjs"), "x\n".repeat(501));
+    const file = join(dir, "order.md");
+    writeFileSync(file, ILANG_OK.replace("  - src/a.mjs", "  - big.mjs"));
+    const parsed = JSON.parse(runCli([file, "--repo", dir]).stdout);
+    assert.deepEqual(parsed.stats.largeFiles, ["big.mjs"]);
+    assert.match(parsed.warnings.join("\n"), /consider splitting/);
+
+    const relaxed = JSON.parse(runCli([file, "--repo", dir, "--large-file-lines", "1000"]).stdout);
+    assert.deepEqual(relaxed.stats.largeFiles, []);
+    assert.deepEqual(relaxed.warnings, []);
+
+    assert.equal(runCli([file, "--large-file-lines", "0"]).status, 1);
+    assert.equal(runCli([file, "--large-file-lines", "abc"]).status, 1);
+    assert.equal(runCli([file, "--large-file-lines"]).status, 1);
+    assert.equal(runCli([file, "--repo"]).status, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
