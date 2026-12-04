@@ -12,4 +12,4 @@ readOnly: false
 
 ## report
 
-- One evidence line per acceptance check, then changed files, commit id, and problems.
+- End with the list of changed files, commit id, and problems.

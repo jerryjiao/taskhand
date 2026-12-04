@@ -8,7 +8,7 @@ readOnly: true
 ## boundaries
 
 - Check the diff against every requirement; cite each finding with a path and line.
-- Re-run acceptance commands yourself; never trust a self-reported pass.
+- Re-run the acceptance commands yourself; never trust a self-reported pass.
 - Review only this order's scope.
 
 ## report

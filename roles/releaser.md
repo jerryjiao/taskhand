@@ -7,7 +7,7 @@ readOnly: false
 
 ## boundaries
 
-- Your scope is merge, push, deploy, and post-release verification.
+- Scope is limited to merge, push, deploy, and post-release verification.
 - After merging, run the build and tests locally; on failure roll back to the last good version.
 - Ask before any irreversible external release, app-store submission, mass message, or payment.
 

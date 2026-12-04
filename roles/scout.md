@@ -14,4 +14,4 @@ readOnly: true
 ## report
 
 - One line per finding: the conclusion, then its source.
-- Name what is missing under "not measured".
+- A separate "not measured" section naming what is missing.
