@@ -5,9 +5,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { MAX_FILES } from "./order-check.mjs";
+import { MAX_FILES, checkOrder } from "./order-check.mjs";
+import { compileUnitOrder } from "./taskhand-wave.mjs";
 import {
   MAX_REWORK_ROUNDS,
+  auditVerdictEvidence,
   collectWaveDiffDigest,
   compileVerifyOrder,
   parseVerdict,
@@ -399,6 +401,68 @@ test("resolveReworkTargets hands off after the automatic rework limit", () => {
 
   const atLimit = resolveReworkTargets({ plan: samplePlan(), wave: sampleWave(), verdict, round: MAX_REWORK_ROUNDS });
   assert.equal(atLimit.ok, true);
+});
+
+test("auditVerdictEvidence flags rejected fix items with no locating evidence", () => {
+  assert.deepEqual(auditVerdictEvidence(null), { ok: true, missingIndexes: [] });
+  assert.deepEqual(auditVerdictEvidence({ verdict: "accepted", fixes: [] }), {
+    ok: true,
+    missingIndexes: [],
+  });
+
+  const verdict = {
+    verdict: "rejected",
+    fixes: [
+      { index: 1, unitId: "mod-a", text: "src/a.js:12 the export should be A" },
+      { index: 2, unitId: "mod-b", text: "src/b.mjs#L3 rename the helper" },
+      { index: 3, unitId: null, text: "line 42 should pass the prompt through" },
+      { index: 4, unitId: null, text: "run the suite, exit code 1" },
+      { index: 5, unitId: null, text: "add e.g. a test" },
+      { index: 6, unitId: null, text: "see node.js docs" },
+      { index: 7, unitId: null, text: "src/a.mjs rename foo (no line)" },
+      { index: 8, unitId: null, text: "   " },
+    ],
+  };
+  assert.deepEqual(auditVerdictEvidence(verdict), { ok: false, missingIndexes: [5, 6, 7, 8] });
+
+  const unnumbered = auditVerdictEvidence({ verdict: "rejected", fixes: [{ text: "add a test" }] });
+  assert.deepEqual(unnumbered, { ok: false, missingIndexes: [0] });
+});
+
+test("resolveReworkTargets compiles quotes around reviewer text so step words pass the order check", () => {
+  const plan = samplePlan();
+  const wave = sampleWave();
+  const verdict = {
+    verdict: "rejected",
+    accepted: false,
+    fixes: [
+      { index: 1, unitId: "mod-a", text: "src/a.js:3 first rename the export, then add an assertion" },
+      { index: 2, unitId: "mod-b", text: 'src/b.js:4 finally update the "edge" case; step 2 rerun tests' },
+    ],
+  };
+
+  const res = resolveReworkTargets({ plan, wave, verdict, round: 1 });
+  assert.equal(res.ok, true);
+  assert.match(res.units[0].requirements[0], /"src\/a\.js:3 first rename .* then add an assertion"/);
+  assert.match(res.units[0].target, /"src\/a\.js:3/);
+
+  for (const unit of res.units) {
+    const checked = checkOrder(compileUnitOrder(plan, wave, unit));
+    assert.deepEqual(checked.problems, [], unit.id);
+    assert.deepEqual(checked.stats.steps, [], unit.id);
+  }
+
+  const escaped = resolveReworkTargets({
+    plan,
+    wave,
+    verdict: {
+      verdict: "rejected",
+      accepted: false,
+      fixes: [{ index: 1, unitId: "mod-a", text: 'src/a.js:1 remove the "alias"' }],
+    },
+    round: 1,
+  });
+  assert.match(escaped.units[0].requirements[0], /"src\/a\.js:1 remove the \\"alias\\""/);
 });
 
 test("resolveReworkTargets rejects non-rejected verdicts, bad rounds, unknown units, and empty fixes", () => {

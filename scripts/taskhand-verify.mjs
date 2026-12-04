@@ -9,6 +9,13 @@ const DEFAULT_MAX_TOTAL_BYTES = 80 * 1024;
 const MAX_ORDER_CHARS = 100000;
 const DIFF_TRUNCATION_MARK = "\n...(diff truncated, too long)...\n";
 const UNTRUSTED_DELIMITER_BASE = "TASKHAND_WAVE_DIFF_EOF";
+const EVIDENCE_PATTERNS = [
+  /[\w./@-]+\.[A-Za-z0-9]{1,8}:\d+/u,
+  /#L\d+/u,
+  /\bline\s*[:#]?\s*\d+/iu,
+  /退出码|exit(?:\s+code)?\s*[:：=]?\s*-?\d+/iu,
+  /命令输出|输出[:：]|stdout|stderr/iu,
+];
 const MANDATORY_BOUNDARIES = [
   "Modify any file in the repository (this is a read-only review order)",
   "Dispatch more work, call a dispatcher, or start subagents (you are the reviewer, finish this order yourself)",
@@ -27,6 +34,10 @@ function formatHeaderValue(value) {
   const clean = cleanLine(value);
   if (/[|{}"]/u.test(clean)) return `"${escapeDoubleQuoted(clean)}"`;
   return clean;
+}
+
+function quoteVerifierText(value) {
+  return `"${escapeDoubleQuoted(value)}"`;
 }
 
 function positiveInt(value, fallback) {
@@ -334,6 +345,19 @@ export function parseVerdict(text) {
   };
 }
 
+export function auditVerdictEvidence(verdict) {
+  if (verdict?.verdict !== "rejected") return { ok: true, missingIndexes: [] };
+  const fixes = Array.isArray(verdict?.fixes) ? verdict.fixes : [];
+  const missingIndexes = fixes
+    .map((fix, position) => ({
+      index: fix?.index ?? position,
+      located: EVIDENCE_PATTERNS.some((pattern) => pattern.test(cleanLine(fix?.text))),
+    }))
+    .filter((item) => !item.located)
+    .map((item) => item.index);
+  return { ok: missingIndexes.length === 0, missingIndexes };
+}
+
 export function resolveReworkTargets({
   plan = {},
   wave = {},
@@ -382,13 +406,13 @@ export function resolveReworkTargets({
     const unitFixes = fixes.filter((fix) => !fix?.unitId || fix.unitId === unit.id);
     if (!unitFixes.length) continue;
     const fixText = unitFixes
-      .map((fix, index) => `(${index + 1}) ${cleanLine(fix?.text)}`)
+      .map((fix, index) => `(${index + 1}) ${quoteVerifierText(fix?.text)}`)
       .join(" ");
     const priorStage = cleanLine(reportById.get(unit.id)?.stage || "");
     units.push({
       ...unit,
       title: `Rework ${unit.id}: round ${roundNum} review fixes`,
-      target: `Fix round-${roundNum} review rejections for ${unit.id}: ${cleanLine(unitFixes[0]?.text).slice(0, 120)}`,
+      target: `Fix round-${roundNum} review rejections for ${unit.id}: ${quoteVerifierText(cleanLine(unitFixes[0]?.text).slice(0, 120))}`,
       why: `Review verdict was rejected${priorStage ? ` (previous round: ${priorStage})` : ""}; rework in place per the fix items, automatic rework limit ${MAX_REWORK_ROUNDS} rounds`,
       writeFiles: [...(Array.isArray(unit.writeFiles) ? unit.writeFiles : [])],
       requirements: [
