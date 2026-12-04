@@ -147,13 +147,19 @@ test("weak RUBRIC commands produce non-blocking warnings while behavior tests st
       units: [
         unit("a", "src/a.js", { rubrics: [{ label: "file exists", run: "test -f src/a.js" }] }),
         unit("b", "src/b.js", { rubrics: [{ label: "syntax only", run: "node --check src/b.js" }] }),
+        unit("c", "src/c.js", {
+          rubrics: [
+            { label: "noop true", run: "true" },
+            { label: "echo ok", run: "echo ok" },
+          ],
+        }),
       ],
     }],
   };
   const weakRes = validatePlan(weak, { lint: noLint, env: {} });
   assert.equal(weakRes.ok, true);
   assert.deepEqual(weakRes.problems, []);
-  assert.equal(weakRes.warnings.length, 2);
+  assert.equal(weakRes.warnings.length, 3);
   assert.match(weakRes.warnings[0], /RUBRIC commands are all syntax, file-existence or read-only checks/);
   assert.match(weakRes.warnings[0], /behavior test or assertion/);
 
@@ -187,7 +193,7 @@ test("weak RUBRIC commands produce non-blocking warnings while behavior tests st
     assert.equal(cliRes.status, 0);
     const output = JSON.parse(cliRes.stdout);
     assert.equal(output.ok, true);
-    assert.equal(output.warnings.length, 2);
+    assert.equal(output.warnings.length, 3);
     assert.equal(output.balance.w1.ok, true);
   } finally {
     rmSync(root, { recursive: true, force: true });

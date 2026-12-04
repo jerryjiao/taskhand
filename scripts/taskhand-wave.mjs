@@ -232,6 +232,7 @@ const WEAK_RUBRIC_COMMAND_PATTERNS = [
   /^test\s+-[ef]\b/,
   /^\[\s+-[ef]\b/,
   /^(?:ls|cat|grep|rg|find|wc|head|tail|stat|file)\b/,
+  /^(?:true|false|echo|exit\s+0|pwd|whoami|cd)\b|^:(?:\s|$)/,
   /^git\s+(?:diff\s+--quiet|status|ls-files)\b/,
 ];
 const BEHAVIOR_RUBRIC_RE =
