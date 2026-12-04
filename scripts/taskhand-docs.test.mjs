@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { buildWaveHelp } from "./taskhand-schema.mjs";
+import { buildWaveHelp, buildWaveSchema } from "./taskhand-schema.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL = readFileSync(join(ROOT, "SKILL.md"), "utf8");
@@ -46,4 +46,28 @@ test("wave help lists every real CLI option and the state directory", () => {
   ]) assert.ok(help.includes(option), option);
   assert.ok(help.includes("TASKHAND_HOME"));
   assert.ok(help.includes("~/.taskhand"));
+});
+
+test("wave help documents --units on both the verify and integrate rows", () => {
+  const lines = buildWaveHelp().split("\n");
+  for (const verb of ["verify", "integrate"]) {
+    const line = lines.find((entry) => entry.startsWith(`${verb}:`));
+    assert.ok(line, `help has a ${verb} row`);
+    assert.ok(line.includes("--units"), `${verb} row documents --units`);
+  }
+});
+
+test("wave schema and help expose the dependency, balance and comment fields", () => {
+  const schema = buildWaveSchema();
+  const help = buildWaveHelp(schema);
+  const fields = {
+    waveFields: ["dependsOnUnits", "allowMixedSpeedReason", "balanceOverrideReason", "maxSkewRatio"],
+    unitFields: ["allowComments"],
+  };
+  for (const [listName, names] of Object.entries(fields)) {
+    for (const name of names) {
+      assert.ok(schema[listName].includes(name), `schema.${listName} has ${name}`);
+      assert.ok(help.includes(name), `help has ${name}`);
+    }
+  }
 });

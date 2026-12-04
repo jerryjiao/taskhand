@@ -9,10 +9,13 @@ export const MAX_EXTENDED_FILES = 6;
 export const MIN_SINGLE_UNIT_NOTE_CHARS = 6;
 
 const PLAN_FIELDS = Object.freeze(["planId", "date", "repo", "waves"]);
-const WAVE_FIELDS = Object.freeze(["id", "dependsOn", "postCheck", "singleUnitReason", "singleUnitNote", "units"]);
+const WAVE_FIELDS = Object.freeze([
+  "id", "dependsOn", "dependsOnUnits", "postCheck", "singleUnitReason", "singleUnitNote",
+  "allowMixedSpeedReason", "balanceOverrideReason", "maxSkewRatio", "units",
+]);
 const UNIT_FIELDS = Object.freeze([
   "id", "title", "role", "hard", "target", "why", "writeFiles", "readFiles", "inspectFiles",
-  "allowEmptyDiff", "requirements", "rubrics", "syncArtifacts", "dimensions", "model", "extraFilesReason", "reworkRound",
+  "allowEmptyDiff", "allowComments", "requirements", "rubrics", "syncArtifacts", "dimensions", "model", "extraFilesReason", "reworkRound",
 ]);
 export const SINGLE_UNIT_REASONS = Object.freeze(["wave0-contract", "release-merge", "micro-fix", "serial-dep"]);
 export const SINGLE_UNIT_REASON_SEMANTICS = Object.freeze({
@@ -144,10 +147,10 @@ export function buildWaveHelp(schema = buildWaveSchema()) {
     "state: TASKHAND_HOME (default ~/.taskhand); wave state in $TASKHAND_HOME/waves, worktrees in $TASKHAND_HOME/wt",
     "check: --plan --wave --out-dir",
     "dispatch: --plan --wave --out-dir --base --dry-run --force --timeout-min",
-    "verify: --plan --wave --out-dir --base --timeout-min --prepare --verdict --verdict-file --commits",
+    "verify: --plan --wave --out-dir --base --timeout-min --prepare --verdict --verdict-file --commits --units",
     "rework: --plan --wave --out-dir --base --timeout-min",
     "record: --plan --wave --out-dir --base --backend --units --task-ids --rework",
-    "integrate: --plan --wave --out-dir --base --commits --timeout-min --skip-verify --no-cleanup",
+    "integrate: --plan --wave --out-dir --base --commits --timeout-min --skip-verify --no-cleanup --units",
     "status: --plan --wave --out-dir",
     `plan: ${schema.planFields.join(",")}`,
     `wave: ${schema.waveFields.join(",")}`,
