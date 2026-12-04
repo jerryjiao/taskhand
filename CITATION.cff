@@ -25,4 +25,6 @@ preferred-citation:
       affiliation: Independent Researcher
   year: 2026
   license: CC-BY-4.0
-  notes: Native LaTeX single-column preprint, archived on Zenodo under CC-BY-4.0. No DOI is recorded here; the DOI is minted only after the de-identification gate.
+  doi: 10.5281/zenodo.24833066
+  url: https://zenodo.org/records/24833066
+  notes: Native LaTeX single-column preprint, archived on Zenodo under CC-BY-4.0. Version DOI 10.5281/zenodo.24833066; concept DOI 10.5281/zenodo.24833065.
