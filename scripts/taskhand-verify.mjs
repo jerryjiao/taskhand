@@ -11,7 +11,8 @@ const DIFF_TRUNCATION_MARK = "\n...(diff truncated, too long)...\n";
 const UNTRUSTED_DELIMITER_BASE = "TASKHAND_WAVE_DIFF_EOF";
 const EVIDENCE_PATTERNS = [
   /[\w./@-]+\.[A-Za-z0-9]{1,8}:\d+/u,
-  /(?:^|[\s`"'(（])(?:\.{1,2}\/)?[\w@.-]+(?:\/[\w@.-]+)*\.[A-Za-z0-9]{1,8}\b/u,
+  /#L\d+/u,
+  /\bline\s*[:#]?\s*\d+/iu,
   /退出码|exit(?:\s+code)?\s*[:：=]?\s*-?\d+/iu,
   /命令输出|输出[:：]|stdout|stderr/iu,
 ];

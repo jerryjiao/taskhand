@@ -414,13 +414,16 @@ test("auditVerdictEvidence flags rejected fix items with no locating evidence", 
     verdict: "rejected",
     fixes: [
       { index: 1, unitId: "mod-a", text: "src/a.js:12 the export should be A" },
-      { index: 2, unitId: "mod-b", text: "./src/b.js rename the helper" },
-      { index: 3, unitId: null, text: "scripts/taskhand-wave.mjs should pass the prompt through" },
-      { index: 4, unitId: null, text: "add a boundary assertion" },
-      { index: 5, unitId: null, text: "   " },
+      { index: 2, unitId: "mod-b", text: "src/b.mjs#L3 rename the helper" },
+      { index: 3, unitId: null, text: "line 42 should pass the prompt through" },
+      { index: 4, unitId: null, text: "run the suite, exit code 1" },
+      { index: 5, unitId: null, text: "add e.g. a test" },
+      { index: 6, unitId: null, text: "see node.js docs" },
+      { index: 7, unitId: null, text: "src/a.mjs rename foo (no line)" },
+      { index: 8, unitId: null, text: "   " },
     ],
   };
-  assert.deepEqual(auditVerdictEvidence(verdict), { ok: false, missingIndexes: [4, 5] });
+  assert.deepEqual(auditVerdictEvidence(verdict), { ok: false, missingIndexes: [5, 6, 7, 8] });
 
   const unnumbered = auditVerdictEvidence({ verdict: "rejected", fixes: [{ text: "add a test" }] });
   assert.deepEqual(unnumbered, { ok: false, missingIndexes: [0] });
